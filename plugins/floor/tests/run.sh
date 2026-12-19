@@ -2624,7 +2624,7 @@ wreck_runner "core computing the workspace path rather than asking is caught" \
 # Green regardless. The records still land, so only the exit code carries the answer — and a caller
 # that branches on it would ship a red run as a finished one.
 wreck_runner "a gate run that answers 0 whatever happened is caught" \
-  greengate 's#    \[ "$failed" -eq 0 \] \&\& return 0#    return 0#'
+  greengate 's#    \[ -n "$stopped_by" \] || return 0#    return 0#'
 
 # `%` for the delimiter: the argument count holds the one sed would otherwise end on.
 wreck_runner "a gate run that takes a command from the caller is caught" \
@@ -5290,7 +5290,7 @@ wreck_runner "a pass that lets 57 go, never waiting on a person, is caught" \
 wreck_runner "a gate that passes and says nothing is caught" \
   saygate 's@note "gate \[\$1\] passed"; @@'
 
-# **A red gate stops the gates behind it**, #817: the loop that carries on, and the stop that is never named.
+# **A red gate stops the gates behind it**, #1216: the loop that carries on, and the stop that is never named.
 wreck_runner "a gate run behind a red one is caught" \
   redcarries '/^        \[ -z "\$stopped_by" \] || /d'
 

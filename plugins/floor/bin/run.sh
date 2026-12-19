@@ -2519,7 +2519,7 @@ run_pinned_gates() {
 
     enter_base_gates "$dir" "$pins"
 
-    # **A red gate bars this ref for good**, so the gates behind it can only spend the machine. #817.
+    # **A red gate bars this ref for good**, so the gates behind it can only spend the machine. #1216.
     #
     # A here-doc, not a pipe. What stopped the loop is set inside it, and a subshell would keep it.
     while read -r id command; do

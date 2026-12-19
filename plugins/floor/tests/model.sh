@@ -2321,10 +2321,12 @@ first  true
   is "a pass names each gate it ran, in pin order, and says it passed" "$(gate_lines "$tmp/say")" \
      "floor: gate [second] passed|floor: gate [third] passed|floor: gate [first] passed|"
 
+  # `zero` cannot run here, so a loop that carried on past the red gate answers 21, never 14.
   make_repo "$tmp/say2" main && set_origin "$tmp/say2" 'https://github.com/acme/say2.git' \
     && mkdir -p "$tmp/say2/.foundry" \
     && commit_file "$tmp/say2" .foundry/gates 'second  true
 third  false
+zero  notonanyhost --run
 first  true
 ' || { skip "a failing gate's line — git could not make a repo here"; return; }
   ready_run "$tmp/say2" 'https://github.com/acme/say2.git'
@@ -2333,8 +2335,11 @@ first  true
   is "a red gate stops the gates behind it, so only the two that ran hold a row" \
      "$(floor "$tmp/say2" evidence | awk -F'\t' '$2 == "machine" { printf "%s:%s|", $4, $5 }')" "second:0|third:1|"
   is "a failing gate's line names its exit, and each gate left unrun names what stopped it" "$said" \
-     "floor: gate [second] passed|floor: gate [third] did not pass, exit 1|floor: gate [first] not run, since [third] did not pass|"
-  matches "the gate left unrun still bars the run" "$(floor_says "$tmp/say2" complete)" "unmet: \[first\]"
+     "floor: gate [second] passed|floor: gate [third] did not pass, exit 1|floor: gate [zero] not run, since [third] did not pass|floor: gate [first] not run, since [third] did not pass|"
+  is "the red clause and both gates left unrun still bar the run" \
+     "$(floor_says "$tmp/say2" complete | grep -oE 'unmet: \[[a-z]+\]' | tr '\n' '|')" \
+     "unmet: [third]|unmet: [zero]|unmet: [first]|"
+  is "and a run stopped at a red gate answers 14" "$(code_of floor "$tmp/say2" gates)" "14"
 
   make_repo "$tmp/say3" main && set_origin "$tmp/say3" 'https://github.com/acme/say3.git' \
     && mkdir -p "$tmp/say3/.foundry" \

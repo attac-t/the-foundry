@@ -1991,6 +1991,8 @@ Each that ran is recorded and named on stderr with what it answered. **Each left
 with the gate that stopped it**, and has no row, so the run still may not deliver. A red gate bars its
 commit for good, so the gates behind it could only spend the machine.
 
+**A repository that wants every red gate in one go pins one command that runs them all.**
+
 **The command comes from the charter, never from the caller.** `evidence record tests true` writes a
 `machine` record for a gate named `tests` that ran `true` — a pass nobody earned. `gates` takes no
 command at all, so the only thing it can record is what the pinned command did.

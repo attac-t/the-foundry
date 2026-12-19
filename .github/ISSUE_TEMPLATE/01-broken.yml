@@ -16,7 +16,7 @@ body:
       description: What you ran, and what came back.
       placeholder: |
         $ sh bin/run.sh gates
-        floor: gates that did not pass: 1
+        floor: gate [tests] did not pass, exit 1
     validations:
       required: true
 
