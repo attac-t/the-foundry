@@ -5303,7 +5303,7 @@ wreck_runner "a gate left unrun and never named is caught" \
 # line no charter may hold.
 #
 wreck_runner "a gate run again over the same files is caught" \
-  neverstands 's@^    stood_on=\$(a_fresh_pass_over "\$name" "\$inputs") \&\& {$@    false \&\& {@'
+  neverstands 's@^    stood_on=\$(a_fresh_pass_over "\$name" "\$inputs") && {$@    false \&\& {@'
 
 wreck_runner "a changed file the digest does not hold is caught" \
   readsblind '/^    git ls-tree --full-tree "\$held_at" -- /s#.*#    :#'
@@ -5827,6 +5827,9 @@ wreck_join "a repository that is not there waved through is caught" \
 # `nothingdeclared` is the newer half: a repository declaring no gates, no judges and no grants is a
 # repository where a run stops at the first thing it needs, and saying `joined.` to that is the
 # silence this whole file exists to refuse.
+wreck_join "a line saying what a gate reads counted as a gate is caught" \
+  readscounted 's#|reads\[\[:space:\]\]##'
+
 wreck_join "a host missing git or awk waved through is caught" \
   nodeps 's#^    refuse_without_dependencies$#    :#'
 

@@ -707,6 +707,13 @@ carried=$(joined "$tmp/one" FOUNDRY_WHO=a@b)
 has "grants are counted"              "$carried" "grants  2"
 has "gates are counted"               "$carried" "gates   1"
 
+# A line saying what a gate reads is no gate, so two gates with one each are two.
+bare reading && mkdir -p "$tmp/reading/.foundry"
+git -C "$tmp/reading" config user.email a@b
+git -C "$tmp/reading" config user.name a
+printf 'tests  sh bin/check.sh\nlint  true\nreads  tests  src\nreads  lint  docs\n' > "$tmp/reading/.foundry/gates"
+has "a line saying what a gate reads is not counted as one" "$(joined "$tmp/reading" FOUNDRY_WHO=a@b)" "gates   2"
+
 # A repository that has one is not told how to get one.
 printf 'a-person  is this ready
 ' > "$tmp/one/.foundry/judged"

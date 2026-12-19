@@ -171,6 +171,15 @@ wreck_brief "a brief naming a worktree and no commit is caught" \
   nocommit 's|^    printf .    commit %s.*$|    :|'
 
 #
+# **A gate that was not run, said as one that ran**, #1217, and one of another commit let through.
+wreck_brief "a gate that was not run given an exit code is caught" \
+  stoodran 's#\$2 == "carried" ? "was not run" : "exit " \$5#"exit " $5#'
+wreck_brief "a gate that was not run left out of the brief is caught" \
+  stoodunread 's#^        \$2 != "machine" && \$2 != "carried" { next }$#        $2 != "machine" { next }#'
+wreck_brief "a gate that was not run, graded at another commit, is caught" \
+  stoodelsewhere 's#^        (\$2 != "machine" && \$2 != "carried") || \$6 == "" { next }$#        $2 != "machine" || $6 == "" { next }#'
+
+#
 # The grade typed rather than read. The line a convener wrote was *the 25 gates at `<head>` — ALL
 # GREEN*, and a judge could weigh that only as a claim. With the refusal gone the claim goes over.
 # #1208: the check before judging, each refusal dropped or read from the wrong tree.

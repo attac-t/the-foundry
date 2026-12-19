@@ -306,8 +306,8 @@ question byte for byte — so an answer left where it outlives a run would match
 had the milder form of the same defect first: a reclaimed slot handed the next run an allowlist
 nobody granted it.
 
-The evidence ledger needs no such care. It lives inside the run and is deleted with it, so nothing
-can inherit a record it did not write.
+The evidence ledger needs no such care. It lives inside the run and is deleted with it. A later run
+may stand on a pass it holds, and says so: see **What a gate reads**. Deleting the run ends that too.
 
 `units/` holds one unit today, and the level was there from the first run. **The reason given for it
 was wrong.** Adding it later would not have moved a path in any adapter, because an adapter is handed
@@ -351,7 +351,8 @@ it.
 what shipped was what was graded — the exact rule `merge` refuses on. It holds the pushed commit now,
 and `evidence` holds the graded one. Comparing them needs no floor and no network.
 
-So the record is readable without floor, and self-contained but for one fact it points at.
+So the record is readable without floor, and self-contained but for two facts it points at. The
+second is a `carried` row's: it names the run and the commit where its gate last ran.
 
 **A record written before this holds two fields**, and says so by having nothing in the middle. It is
 read, never refused — a run that delivered under the old shape still answers, and answers *unknown*
@@ -872,7 +873,7 @@ handoff stamps. Then it says what met each clause there.
 that one commit. A commit landing meanwhile, even from a `pre-push` hook, reaches none of them.
 `deliver` refuses an unmet clause before it pushes, so every clause the record lists was met.
 Each is named by whom the grader accepted: every judge its panel names, or the kind of row it
-trusts. The record reads no row itself, so it cannot name one the grader skipped. The brief above
+trusts. A gate that was not run is named in those words, with the commit it last passed at. The brief above
 it is its author's words, and may say anything. The adapter adds its marker last. Decided on #736.
 
 **With no brief, the delivered commit's message stands where the brief would**, fenced, and `deliver`
@@ -1147,6 +1148,7 @@ detector again:
 |---|---|
 | `moved` | a pinned file's sha changed |
 | `resolves elsewhere` | the same gate name now yields a different command |
+| `reads elsewhere` | the same gate is now said to read other files |
 | `deleted` | something derives that the charter no longer holds |
 | `unpinned` | a gate the detector yields, with no pin on this repository |
 | `unresolved` | a gate whose resolution record is gone |
@@ -1220,7 +1222,7 @@ that no command can answer it.
 
 | Kind | Answered by | Written by | Once a hand says yes to it, nothing derived |
 |---|---|---|---|
-| `Gate` | `machine` | `gates`, and `evidence record` for a name no pin holds | never: a `Gate` is not introduced |
+| `Gate` | `machine`, or `carried` where the gate was not run | `gates`, and `evidence record` for a name no pin holds | never: a `Gate` is not introduced |
 | `Judged` | `judged` | `judged`, or `evidence verdict` and `evidence receipt` by hand | the bench, less its proposer |
 | `Decided` | `human` | an answer where the item is | `yes <question> <commit>`, recorded at that commit |
 
@@ -2015,6 +2017,44 @@ not the terminal: a gate that opens `/dev/tty` still finds one.
 A gate runs where its pin says it came from. One checkout exists, so a gate pinned to another
 repository has nowhere to run, and one of them refuses the set. Whether the charter's records hold
 together at all is `check`'s question, not this one — see **What `check` reads**.
+
+### What a gate reads
+
+A repository may say what a gate reads. **Then floor does not run that gate again while those files
+are the same.** One line in `.foundry/gates`, and a second line for the same gate adds to it:
+
+```
+tests  sh tools/check.sh
+reads  tests  src/ tools/data/ package.json
+```
+
+**It is a promise: nothing else can change this gate's answer.** Floor cannot test it. Leave a file
+out, and a change to it can land unseen. A pass lasts one day, so the next real run finds it.
+
+A gate stands on an earlier pass only when all of this is the same: the repository, the kind of
+machine, the command, every file named, every `.gitattributes`, and each script floor can see the
+command run. The pass must be under a day old, from a gate that ran. One red over the same files, however
+old, and the gate runs.
+
+**It runs too where floor cannot be sure.** A file edited and not committed, a stray file under a
+named folder, a ledger nobody can read, or a gate script this run changed.
+
+**Every surface says the gate was not run**, and names the commit and the run it stands on. Its row
+is `carried`, never `machine`. It answers a `Gate` clause and nothing else, and no row stands on it.
+
+| Say | Because |
+|---|---|
+| `package.json` for `npm test` | floor follows `sh x`, `bash x`, `. x`, `source x` and `awk -f x`, and no other tool |
+| nothing, for a gate that reads an ignored folder | git holds no such file, and `vendor/` is one |
+| nothing, for one that reads the network, the environment or git history | no path names them |
+| nothing, for one whose output a later gate reads | not run, it writes nothing |
+
+**A run cannot say it for its own gates.** The base's line is the one that counts. `charter derive`
+refuses a line naming no declared gate, no path, or a path the base does not hold. A path is a name,
+never a pattern.
+
+**Every floor that grades the repository must be 0.112.0 or later.** An older one takes `reads` for a
+gate, cannot run it, and stops. #1217.
 
 ---
 

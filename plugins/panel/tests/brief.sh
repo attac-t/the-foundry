@@ -358,6 +358,37 @@ a_grade_comes_from_the_log_it_kept() {
 }
 a_grade_comes_from_the_log_it_kept
 
+#
+# A gate floor did not run, over files it had already passed, #1217. The judge must be told that in
+# those words, and a log of such rows is still a grade of one commit.
+#
+a_gate_that_was_not_run_is_said_so() {
+  tree="$tmp/stood-tree"
+  mkdir -p "$tree"
+  git -C "$tree" init -q >/dev/null 2>&1
+  printf 'one\n' > "$tree/file"
+  git -C "$tree" add -A >/dev/null 2>&1
+  git -C "$tree" -c user.email=a@b.c -c user.name=a commit -qm one >/dev/null 2>&1
+  head=$(git -C "$tree" rev-parse HEAD 2>/dev/null)
+
+  stood() { printf '2026-12-19T00:00:00Z\tcarried\t01\ttests\t0\t%s\tnot run: what it reads is as it was at 89775ab, where it passed\tabc\n' "$1"; }
+
+  stood "$head" > "$tmp/stood-here"
+  is "a log of gates that were not run is still a grade" \
+     "$(code_of brief adversary 'a clause' --verdicts "$tmp/empty" --review R1 \
+        --worktree "$tree" --evidence "$tmp/stood-here")" "0"
+  said=$(brief adversary 'a clause' --verdicts "$tmp/empty" --review R1 --worktree "$tree" --evidence "$tmp/stood-here")
+  has   "the judge is told the gate was not run" "$said" "tests — was not run, at $head"
+  has   "and where it last passed"               "$said" "what it reads is as it was at 89775ab"
+  lacks "and is given no exit code for it"       "$said" "tests — exit"
+
+  stood 0000000000000000000000000000000000000000 > "$tmp/stood-elsewhere"
+  is "one of another commit is refused" \
+     "$(code_of brief adversary 'a clause' --verdicts "$tmp/empty" --review R1 \
+        --worktree "$tree" --evidence "$tmp/stood-elsewhere")" "8"
+}
+a_gate_that_was_not_run_is_said_so
+
 
 #
 # What the judge said back. Three faults it found in the first pass of this, and each is a case.
