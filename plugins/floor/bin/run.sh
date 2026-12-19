@@ -2205,7 +2205,7 @@ one_line() {
 delivered_ref() { git rev-parse --verify --quiet HEAD 2>/dev/null; }
 
 #
-# Run every gate the charter pins, and record each — RFC-001 §2.4.
+# Run the gates the charter pins, in order, and record each, up to the first red one — RFC-001 §2.4.
 #
 # **The command comes from the charter, never from the caller.** `evidence record` will run anything
 # you hand it under any name, so `evidence record tests true` writes a `machine` pass for a gate that
@@ -2522,6 +2522,7 @@ run_pinned_gates() {
     # **A red gate bars this ref for good**, so the gates behind it can only spend the machine. #1216.
     #
     # A here-doc, not a pipe. What stopped the loop is set inside it, and a subshell would keep it.
+    # `name` is the one `gate_held` has just run.
     while read -r id command; do
         [ -n "$id" ] || continue
         [ -z "$stopped_by" ] || { say_it_never_ran "$dir" "$id" "$stopped_by"; continue; }
@@ -2574,7 +2575,7 @@ gate_held() {
     return "$answered"
 }
 
-# One line a gate, on the stream the count uses, so a pass says what it graded. #1054. Never `held`,
+# One line a gate, on stderr, so a pass says what it graded. #1054. Never `held`,
 # which `gates` prints for an item another host claims.
 say_the_gate() {
     [ "$2" -eq 0 ] && { note "gate [$1] passed"; return 0; }

@@ -1987,9 +1987,10 @@ sh bin/run.sh gates
 ```
 
 Runs the gates the charter pins, in order, and stops at the first that did not pass, answering 14.
-Each that ran is recorded and named on stderr with what it answered. **Each left unrun is named too,
-with the gate that stopped it**, and has no row, so the run still may not deliver. A red gate bars its
-commit for good, so the gates behind it could only spend the machine.
+Each that ran is recorded and named on stderr with what it answered. **Each gate behind the red one is
+named too, with the one that stopped it**, and has no row, so the run still may not deliver. A red gate
+bars its commit for good, so the gates behind it could only spend the machine. A gate this host cannot
+run ends the call at 21 instead, and names only itself.
 
 **A repository that wants every red gate in one go pins one command that runs them all.**
 
