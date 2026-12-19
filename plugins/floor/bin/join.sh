@@ -153,7 +153,7 @@ report_what_the_repository_carries() {
     root=$(git rev-parse --show-toplevel)
 
     say "grants  $(count_lines "$root/.foundry/practice") in .foundry/practice"
-    say "gates   $(count_lines "$root/.foundry/gates") in .foundry/gates"
+    say "gates   $(count_gates "$root/.foundry/gates") in .foundry/gates"
     say "judges  $(count_judges "$root/.foundry/judged") in .foundry/judged"
 
     point_at_the_command_that_declares_one "$root"
@@ -183,6 +183,14 @@ count_lines() {
     [ -r "$1" ] || { printf 'none'; return; }
 
     counted=$(grep -cv '^[[:space:]]*\(#\|$\)' "$1" 2>/dev/null)
+    printf '%s' "${counted:-0}"
+}
+
+# A `reads` line says what a gate reads, not that one exists.
+count_gates() {
+    [ -r "$1" ] || { printf 'none'; return; }
+
+    counted=$(grep -cv '^[[:space:]]*\(#\|$\|reads[[:space:]]\)' "$1" 2>/dev/null)
     printf '%s' "${counted:-0}"
 }
 

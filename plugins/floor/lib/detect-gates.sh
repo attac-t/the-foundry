@@ -12,6 +12,10 @@
 # `source` is the file that yielded the gate. The charter pins it, so a gate whose meaning moved is
 # a file whose sha moved — no parser, and no list of ecosystem files kept anywhere else.
 #
+# A line may say what a gate reads instead, under a first word no gate may take:
+#
+#     reads  source  name  path...
+#
 # A declared file wins over detection. That is §3's ladder: level 1 guesses, level 2 corrects it.
 #
 # Usage: sh detect-gates.sh <directory>
@@ -25,13 +29,15 @@ dir=${1:-.}
 # that is only comments made an empty declaration outrank every guess, and
 # left `check` a charter with nothing to compare.
 #
+# A `reads` line is yielded the same way and names no gate, so a file of those alone declares none.
+#
 # `-r` as well as `-f`, because `awk` exits non-zero for a file that names no gate and
 # for one it could not open, and the caller reads both as nothing declared.
 declared() {
     [ -f "$dir/.foundry/gates" ] || return 1
     [ -r "$dir/.foundry/gates" ] || return 22
 
-    awk '!/^[ \t]*#/ && NF { printf "%s .foundry/gates", $1; $1 = ""; print; found = 1 }
+    awk '!/^[ \t]*#/ && NF { word = $1; printf "%s .foundry/gates", word; $1 = ""; print; if (word != "reads") found = 1 }
          END { exit !found }' "$dir/.foundry/gates"
 }
 

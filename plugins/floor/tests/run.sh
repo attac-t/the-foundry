@@ -2599,7 +2599,7 @@ wreck_runner "gates run against a charter that drifted from its pins are caught"
 # The ref per gate rather than per run. A gate that commits moves the tree, and every gate after it
 # is recorded against a sha that was never the one they were asked about.
 wreck_runner "a ref taken once per gate is caught" \
-  gateref 's#stamp_command "$dir" "$ref" "$name" sh -c "$command"#stamp_command "$dir" "$(delivered_ref)" "$name" sh -c "$command"#'
+  gateref 's#"$result" "$ref" "$why" "$inputs"#"$result" "$(delivered_ref)" "$why" "$inputs"#'
 
 # §2.4's rule is the whole of what makes a gate unambiguous in a workspace. Without it a gate reads
 # whichever directory the caller happened to stand in.
@@ -5296,6 +5296,110 @@ wreck_runner "a gate run behind a red one is caught" \
 
 wreck_runner "a gate left unrun and never named is caught" \
   stopunsaid 's@{ say_it_never_ran "\$dir" "\$id" "\$stopped_by"; continue; }@continue@'
+
+#
+# **A gate stands on an earlier pass only over the same files**, #1217. One break per thing the digest
+# holds, per pass too weak to stand on, per reader that must say a gate was not run, and per `reads`
+# line no charter may hold.
+#
+wreck_runner "a gate run again over the same files is caught" \
+  neverstands 's@^    stood_on=\$(a_fresh_pass_over "\$name" "\$inputs") \&\& {$@    false \&\& {@'
+
+wreck_runner "a changed file the digest does not hold is caught" \
+  readsblind '/^    git ls-tree --full-tree "\$held_at" -- /s#.*#    :#'
+
+wreck_runner "a changed \`.gitattributes\` the digest does not hold is caught" \
+  attrblind '/\$2 ~ \/(^|\\\/)\\\.gitattributes\$\//d'
+
+wreck_runner "an uncommitted edit taken for the commit is caught" \
+  editunseen 's@^    holds_only_the_commit \$reads || return 1$@    :@'
+
+wreck_runner "an untracked file taken for the commit is caught" \
+  strayunseen 's@ --untracked-files=all -- @ --untracked-files=no -- @'
+
+wreck_runner "a changed command the digest does not hold is caught" \
+  cmdunseen 's@"\$(uname -snm)" "\$3" "\$reads"@"$(uname -snm)" "$reads"@'
+
+wreck_runner "a changed script the digest does not hold is caught" \
+  scriptunseen '/^    reads="\$reads \$(closure_of /d'
+
+wreck_runner "a path read as a pattern is caught" \
+  globread '/^digest_of_what_it_reads() {/,/^}/s@^    set -f$@    :@'
+
+wreck_runner "another repository's pass stood on is caught" \
+  repounseen 's@"\$(this_repository)" "\$(uname -snm)"@"$(uname -snm)"@'
+
+wreck_runner "another host's pass stood on is caught" \
+  hostunseen 's@"\$(this_repository)" "\$(uname -snm)"@"$(this_repository)"@'
+
+wreck_runner "a pass over a day old stood on is caught" \
+  oldstood 's@^        at(ENVIRON\["now"\]) - at(\$1) < 86400 @        1 @'
+
+wreck_runner "a carried row stood on is caught" \
+  chainstood 's@^        \$2 != "machine" || \$4 "" != ENVIRON\["name"\] "" || \$8@        ($2 != "machine" \&\& $2 != "carried") || $4 "" != ENVIRON["name"] "" || $8@'
+
+wreck_runner "a red over the same files forgotten is caught" \
+  redforgot 's@^            if (red || run == "") exit$@            if (run == "") exit@'
+
+wreck_runner "a file that moved while the gate ran is caught" \
+  midgate '/^    \[ "\$(digest_of_what_it_reads .*= "\$inputs" \] || inputs=$/d'
+
+wreck_runner "two passes with no digest read as the same is caught" \
+  blankstood '/^a_fresh_pass_over() {/,/^}/s@^    \[ -n "\$2" \] || return 1$@    :@'
+
+wreck_runner "a pass over the base's planted gates stood on is caught" \
+  plantstood '/^    \[ "\$(delivered_ref)" = "\$4" \] || return 1$/d'
+
+wreck_runner "a run's own word for what its gates read is caught" \
+  ownreads 's@^    reads=\$(pinned_reads "\$(charter_file "\$1")" "\$2")$@    reads=$(paths_read_by "$(declared_reads)" "$name")@'
+
+wreck_runner "a charter edited to read less is caught" \
+  readsmoved '/^        moved_readings "\$file"$/d'
+
+wreck_runner "a \`reads\` line naming no gate is caught" \
+  readsnogate '/ is no gate \.foundry\/gates declares/d'
+
+wreck_runner "a \`reads\` line naming no path is caught" \
+  readsnopath '/^        \[ -n "\$paths" \] || /d'
+
+wreck_runner "a \`reads\` line naming a path nobody holds is caught" \
+  readsnobase 's@^            \[ -n "\$(git ls-tree --full-tree "\$1" -- "\${path%/}" 2>/dev/null)" \]@            true@'
+
+wreck_runner "a pattern in a \`reads\` line is caught" \
+  readsglob '/^unusable_readings() {/,/^}/s@^    set -f$@    :@'
+
+wreck_runner "a row that gains an empty field is caught" \
+  fieldalways 's@"\${7:+\$TAB\$7}"@"$TAB$7"@'
+
+wreck_runner "a gate that did not run recorded as one that did is caught" \
+  carriedasran 's@^    stamp "\$1" carried "\$3"@    stamp "$1" machine "$3"@'
+
+wreck_runner "a carried row answering for a judge is caught" \
+  carriedjudges 's@trust == "machine" && \$2 == "carried"@$2 == "carried"@'
+
+wreck_runner "a pass silent about a gate it did not run is caught" \
+  passmum '/^    note "gate \[\$3\] \$stood"$/d'
+
+wreck_runner "a \`complete\` silent about a gate that did not run is caught" \
+  completemum '/^    say_which_gates_only_stood "\$dir"$/d'
+
+wreck_runner "a \`status\` listing a carried row as one that ran is caught" \
+  statusstood "s@\\\$2 != \"carried\"'@1'@"
+
+wreck_runner "a delivery silent about a gate that did not run is caught" \
+  deliverymum 's@^        clause_and_what_met_it "\$1" "\$met_id" "\$2"$@        clause_and_what_met_it "$1" "$met_id"@'
+
+# The ledger passed over, where `awk` would have stopped on it. Only where a file can be unreadable.
+audit_the_sealed_ledger() {
+  records_unreadable || {
+    printf '  skip  a ledger passed over — this filesystem records no read bit\n'
+    return
+  }
+
+  wreck_runner "a ledger nobody could read passed over is caught" \
+    sealedskipped 's@"\$RUNS"/\*/evidence 2>/dev/null) || return 1@$(for l in "$RUNS"/*/evidence; do [ -r "$l" ] \&\& echo "$l"; done) 2>/dev/null) || return 1@'
+}
+audit_the_sealed_ledger
 
 # **No message holding a credential is committed**, #1156. One break per way past `commit`'s read:
 # never asked, and a failed read let through.

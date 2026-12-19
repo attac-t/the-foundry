@@ -356,7 +356,7 @@ refuse_a_grade_of_another_tree() {
 # A row naming no commit is skipped. Floor writes one, and an absent ref disagrees with nothing.
 a_ref_that_is_not() {
     awk -F'\t' -v head="$2" '
-        $2 != "machine" || $6 == "" { next }
+        ($2 != "machine" && $2 != "carried") || $6 == "" { next }
         index(head, $6) == 1 || index($6, head) == 1 { next }
         { print $6; exit }' "$1"
 }
@@ -409,8 +409,11 @@ grade_word_in() {
 # Each gate the log holds: its name, the code it answered with, the commit it read, and the line the
 # log kept of what it printed.
 #
-# `machine` rows only, and seven tab-separated fields in the order the ledger writes them. A verdict
-# and a handoff sit in the same file, and neither of them ran anything.
+# Seven tab-separated fields in the order the ledger writes them. A verdict and a handoff sit in the
+# same file, and neither of them ran anything.
+#
+# **A `carried` row is a gate floor did not run**, over files it had already passed. It is said in
+# those words and never as an exit code, because no command gave one.
 #
 # **The ledger appends, so one gate can hold several rows.** Grade a tree red, fix it, grade it
 # green, and both rows stand. Printing both handed the judge two answers and no word on which was
@@ -420,13 +423,14 @@ grade_word_in() {
 # know, and a reader who is not told it happened cannot ask.
 grade_rows() {
     awk -F'\t' '
-        $2 != "machine" { next }
+        $2 != "machine" && $2 != "carried" { next }
         !($4 in times)  { order[++named] = $4 }
-        { times[$4]++; code[$4] = $5; at[$4] = $6; why[$4] = $7 }
+        { times[$4]++; at[$4] = $6; why[$4] = $7 }
+        { answer[$4] = $2 == "carried" ? "was not run" : "exit " $5 }
         END {
             for (i = 1; i <= named; i++) {
                 gate = order[i]
-                printf "    %s — exit %s, at %s\n", gate, code[gate], at[gate]
+                printf "    %s — %s, at %s\n", gate, answer[gate], at[gate]
                 if (times[gate] > 1)
                     printf "        graded %s times — this is the last of them\n", times[gate]
                 printf "        %s\n", why[gate]

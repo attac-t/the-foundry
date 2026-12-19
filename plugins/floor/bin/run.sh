@@ -2122,6 +2122,16 @@ stamp_command() {
     dir=$1; ref=$2; name=$3
     shift 3
 
+    run_the_command "$name" "$@"
+    stamp "$dir" machine "$name" "$result" "$ref" "$why"
+    return "$result"
+}
+
+# Leaves the exit in `result` and what it printed in `why`, for the caller to stamp.
+run_the_command() {
+    name=$1
+    shift
+
     # `</dev/null`, because `gates` feeds its pin list to the loop on stdin and the command inherits
     # it. A gate that reads stdin ate the gates after it: they never ran, were never recorded, and
     # the run answered 0. Closing it here rather than at the loop covers `evidence record` too — a
@@ -2130,15 +2140,14 @@ stamp_command() {
 
     never_ran "$result"  && { note "[$name] could not run on this host: $why"; exit 21; }
     was_killed "$result" && { note "[$name] was killed by signal $((result - 128)), so nothing was graded"; exit 21; }
-
-    stamp "$dir" machine "$name" "$result" "$ref" "$why"
-    return "$result"
+    return 0
 }
 
-# Append-only. One line, tab-separated, in the order §2.5 names.
+# Append-only. One line, tab-separated, in the order §2.5 names. `$7` is the digest of what a gate
+# reads, last, and a row without one is byte for byte what it was before there was any.
 stamp() {
-    printf '%s\t%s\t%s\t%s\t%s\t%s\t%s\n' \
-        "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$2" 01 "$3" "$4" "$5" "$(one_line "$6")" \
+    printf '%s\t%s\t%s\t%s\t%s\t%s\t%s%s\n' \
+        "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$2" 01 "$3" "$4" "$5" "$(one_line "$6")" "${7:+$TAB$7}" \
         >> "$(evidence_file "$1")" 2>/dev/null || die_unwritable "$(evidence_file "$1")"
 }
 
@@ -2569,10 +2578,110 @@ gate_held() {
     # that is never earned. `derive` should refuse it at the source too; it does not yet.
     [ -n "$command" ] || { note "the charter pins no command for [$name]"; exit 7; }
 
-    stamp_command "$dir" "$ref" "$name" sh -c "$command"
-    answered=$?; emit "$dir" gate.finished name="$name" result="$answered" runtime="$(runtime)"
+    # empty: a gate that declares nothing, or whose files no commit answers for, has no digest
+    inputs=$(digest_of_what_it_reads "$dir" "$id" "$command" "$ref") || inputs=
+    stood_on=$(a_fresh_pass_over "$name" "$inputs") && {
+        carry_the_pass "$dir" "$ref" "$name" "$inputs" "$stood_on"
+        return 0
+    }
+
+    run_the_command "$name" sh -c "$command"
+    answered=$result
+
+    # Asked again. A file that moved while the gate ran leaves no digest, so nothing stands on this.
+    [ "$(digest_of_what_it_reads "$dir" "$id" "$command" "$ref")" = "$inputs" ] || inputs=
+    stamp "$dir" machine "$name" "$result" "$ref" "$why" "$inputs"
+
+    emit "$dir" gate.finished name="$name" result="$answered" runtime="$(runtime)"
     say_the_gate "$name" "$answered"
     return "$answered"
+}
+
+#
+# **A gate is not run again over files it has already passed over** — #1217. Only a gate whose
+# repository says what it reads, in a `reads` line the base holds and the charter pins.
+#
+# The digest is everything the answer may turn on that git can see: the repository, the host, the
+# command, each declared path, each script the command runs, and every `.gitattributes`.
+#
+# **No digest means the gate runs.** One is given only where the checkout stands at the graded commit
+# and holds nothing it does not, so the files read are the files named. A tree with the base's own
+# gates planted in it stands at another commit, and so gives none.
+#
+# Always called in a substitution, so `set -f` ends with it. A path is a name here, never a pattern.
+#
+digest_of_what_it_reads() {
+    set -f
+    reads=$(pinned_reads "$(charter_file "$1")" "$2")
+    [ -n "$reads" ] || return 1
+    [ "$(delivered_ref)" = "$4" ] || return 1
+
+    reads="$reads $(closure_of "$4" $(named_files $3) | tr '\n' ' ')"
+    holds_only_the_commit $reads || return 1
+    named_at=$(what_the_commit_holds "$4" $reads) || return 1
+
+    printf '%s\n' "$(this_repository)" "$(uname -snm)" "$3" "$reads" "$named_at" | git hash-object --stdin
+}
+
+# Nothing edited, staged or untracked under what the gate reads. Git lists no ignored file here.
+holds_only_the_commit() {
+    waiting=$(git status --porcelain --untracked-files=all -- "$@" '*.gitattributes' 2>/dev/null) || return 1
+    [ -z "$waiting" ]
+}
+
+# A path the commit lacks lists nothing, and the paths sit in the digest too, so a deletion moves it.
+what_the_commit_holds() {
+    every_file=$(git ls-tree -r --full-tree "$1" 2>/dev/null) || return 1
+    printf '%s\n' "$every_file" | awk -F'\t' '$2 ~ /(^|\/)\.gitattributes$/'
+
+    held_at=$1
+    shift
+    git ls-tree --full-tree "$held_at" -- "$@" 2>/dev/null
+}
+
+#
+# A pass over these same files less than a day old, as `run<TAB>commit<TAB>when`.
+#
+# **A day, so a wrong declaration cannot hide for longer**, and a tool upgraded here is met by the
+# next day's run. Only a gate that ran is stood on, never one that was carried. One red over the same
+# files, however old, means the gate runs: a gate that says both is not one to take at its word.
+#
+# One `awk` over every ledger in this home. One it cannot read leaves a status that is not 0, and
+# then nothing is stood on.
+#
+a_fresh_pass_over() {
+    [ -n "$2" ] || return 1
+
+    found=$(name=$1 inputs=$2 now=$(date -u +%Y-%m-%dT%H:%M:%SZ) awk -F'\t' '
+        # Seconds, in plain arithmetic. `mktime` is not POSIX.
+        function at(when, part, y, m) {
+            split(when, part, /[-T:Z]/)
+            y = part[1]; m = part[2]
+            if (m < 3) { y--; m += 12 }
+            return (365 * y + int(y / 4) - int(y / 100) + int(y / 400) + int((153 * (m - 3) + 2) / 5) + part[3]) * 86400 \
+                + part[4] * 3600 + part[5] * 60 + part[6]
+        }
+        $2 != "machine" || $4 "" != ENVIRON["name"] "" || $8 "" != ENVIRON["inputs"] "" { next }
+        $5 != "0"                                    { red = 1; next }
+        at(ENVIRON["now"]) - at($1) < 86400          { run = FILENAME; pass = $6 "\t" $1 }
+        END {
+            if (red || run == "") exit
+            sub(/\/evidence$/, "", run); sub(/.*\//, "", run)
+            print run "\t" pass
+        }' "$RUNS"/*/evidence 2>/dev/null) || return 1
+
+    [ -n "$found" ] && printf '%s' "$found"
+}
+
+# The row says the gate did not run, and names the pass it stands on. No `gate.finished`: none did.
+carry_the_pass() {
+    IFS="$TAB" read -r pass_run pass_ref pass_at <<EOF
+$5
+EOF
+    stood="not run: what it reads is as it was at $pass_ref, where it passed at $pass_at in run $pass_run"
+
+    stamp "$1" carried "$3" 0 "$2" "$stood" "$4"
+    note "gate [$3] $stood"
 }
 
 # One line a gate, on stderr, so a pass says what it graded. #1054. Never `held`,
@@ -3264,10 +3373,22 @@ complete() {
     hear_if_introduced "$dir"
 
     findings=$(unmet_for_delivery "$dir")
+    say_which_gates_only_stood "$dir"
 
     [ -n "$findings" ] || return 0
     printf '%s\n' "$findings"
     exit 15
+}
+
+# On stderr, so an answer read from stdout is what it was.
+say_which_gates_only_stood() {
+    stood_at=$(unit_head "$1" "$(this_repository)")
+
+    for stood_id in $(clause_ids_in "$(charter_file "$1")"); do
+        stood_name=$(clause_text "$(charter_file "$1")" "$stood_id")
+        stood_with=$(a_gate_that_only_stood "$1" "$stood_name" "$stood_at")
+        [ -z "$stood_with" ] || note "gate [$stood_name] $stood_with"
+    done
 }
 
 #
@@ -3343,13 +3464,16 @@ say_the_run() {
 
 or_none() { [ -n "$1" ] || { printf 'none'; return 0; }; printf '%s' "$1"; }
 
-# The ledger, as `evidence` prints it: each gate that ran, each handoff and each verdict.
+# The ledger, as `evidence` prints it: each gate that ran, each handoff and each verdict. A gate that
+# did not run is told apart, under its own head, and only where there is one.
 say_what_ran() {
     printf '\nran\n'
-    ran=$(the_ledger "$1")
-    [ -n "$ran" ] || { printf '  nothing has run\n'; return 0; }
+    ran=$(the_ledger "$1" | awk -F'\t' '$2 != "carried"')
+    [ -n "$ran" ] || printf '  nothing has run\n'
+    [ -z "$ran" ] || printf '%s\n' "$ran" | sed 's/^/  /'
 
-    printf '%s\n' "$ran" | sed 's/^/  /'
+    not_run=$(the_ledger "$1" | awk -F'\t' '$2 == "carried"')
+    [ -z "$not_run" ] || { printf '\nnot run\n'; printf '%s\n' "$not_run" | sed 's/^/  /'; }
 }
 
 # The grader decides, and box 16's record names whom it accepted. With no commit to grade, nothing is
@@ -3363,7 +3487,7 @@ say_what_met() {
     for status_id in $(clause_ids_in "$status_file"); do
         [ -z "$(what_it_lacks "$1" "$status_file" "$status_id" "$2" "$3")" ] || continue
         a_hand_struck_the_clause "$1" "$status_id" && continue
-        clause_and_what_met_it "$1" "$status_id"
+        clause_and_what_met_it "$1" "$status_id" "$3"
         status_met=yes
     done
     [ -n "$status_met" ] || printf '  nothing yet\n'
@@ -5845,7 +5969,7 @@ what_floor_recorded() {
     printf -- '- commit `%s`\n' "$2"
     say_who_shaped_it "$1"
     printf -- '- charter `%s`, each clause beside what met it:\n' "$(charter_version "$1")"
-    each_clause_and_what_met_it "$1"
+    each_clause_and_what_met_it "$1" "$2"
 }
 
 # One line for a run that was shaped: who sat, and who a missing label left out.
@@ -5872,17 +5996,17 @@ who_a_label_left_out() {
 #
 each_clause_and_what_met_it() {
     for met_id in $(clause_ids_in "$(charter_file "$1")"); do
-        clause_and_what_met_it "$1" "$met_id"
+        clause_and_what_met_it "$1" "$met_id" "$2"
     done
 }
 
 clause_ids_in() { awk '$1 == "clause" { print $2 }' "$1" 2>/dev/null; }
 
-# One clause of the run `$1`, and what met it.
+# One clause of the run `$1`, and what met it at the commit `$3`.
 clause_and_what_met_it() {
     met_in=$(charter_file "$1")
     printf '  - %s %s: %s\n' "$(clause_kind "$met_in" "$2")" "$(inert "$(clause_text "$met_in" "$2")")" \
-        "$(what_a_clause_stands_on "$1" "$2")"
+        "$(what_a_clause_stands_on "$1" "$2" "$3")"
 }
 
 #
@@ -5891,7 +6015,7 @@ clause_and_what_met_it() {
 #
 what_a_clause_stands_on() {
     a_hand_struck_the_clause "$1" "$2" && { each_strike_of "$1" "$2"; return 0; }
-    printf '%s%s%s' "$(what_met "$1" "$2")" "$(each_yes_it_stands_on "$1" "$2")" \
+    printf '%s%s%s' "$(what_met "$1" "$2" "$3")" "$(each_yes_it_stands_on "$1" "$2")" \
         "$(who_proposed_a_panel_clause "$1" "$2")"
 }
 
@@ -5935,7 +6059,20 @@ each_yes_said() { each_line_a_hand_said 'yes from' '; ' '; '; }
 what_met() {
     met_by=$(answerer_of "$(charter_file "$1")" "$2")
     [ "$met_by" = panel ] && { printf 'judged by %s%s' "$(each_judge_of "$1" "$2")" "$(worker_beside_a_judge "$1")"; return; }
-    printf '%s' "$met_by"
+    [ "$met_by" = machine ] || { printf '%s' "$met_by"; return; }
+
+    carried_with=$(a_gate_that_only_stood "$1" "$(clause_text "$(charter_file "$1")" "$2")" "$3")
+    printf '%s' "${carried_with:-machine}"
+}
+
+# What a gate that never ran at this commit stands on, or nothing. One that did run there is named
+# for its own pass.
+a_gate_that_only_stood() {
+    name=$2 awk -F'\t' -v ref="$3" '
+        $4 "" != ENVIRON["name"] "" || $6 "" != ref "" || $5 != "0" { next }
+        $2 == "machine" { ran = 1 }
+        $2 == "carried" { stood = $7 }
+        END { if (!ran) print stood }' "$(evidence_file "$1")" 2>/dev/null
 }
 
 each_judge_of() { joined "$(named_judges "$(charter_file "$1")" "$2" | inert_each)" ', '; }
@@ -6711,6 +6848,9 @@ answers_for() {
 #
 # A record answering yes, at the ref delivered, from whoever may answer.
 #
+# **A `carried` row answers for a gate and for nothing else.** It names a `machine` pass over the same
+# files, so it is a gate's own answer and no judge's.
+#
 # `judge` is empty for every kind but `Judged`. Where it is set, a record from anybody else is
 # skipped: they answered a question nobody put to them, which is neither a yes nor a no.
 satisfied() {
@@ -6719,6 +6859,7 @@ satisfied() {
         ENVIRON["judge"] "" != "" && $8 "" != ENVIRON["judge"] ""   { next }
         $5 != "0"                             { no = 1; next }
         trust == "" || $2 "" == trust ""      { yes = 1 }
+        trust == "machine" && $2 == "carried" { yes = 1 }
         END { exit !(yes && !no) }' "$(evidence_file "$1")" 2>/dev/null
 }
 
@@ -7752,6 +7893,13 @@ pinned_command() {
         "$1" 2>/dev/null
 }
 
+print_reads() { printf 'reads %s %s\n' "$1" "$2"; }
+
+# What the charter says a gate reads. Every line for it, so one added by hand does not go unseen.
+pinned_reads() {
+    awk -v want="$2" '$1 == "reads" && $2 "" == want "" { $1 = $2 = ""; sub(/^ +/, ""); print }' "$1" 2>/dev/null
+}
+
 # Resolve this repository's gates. The only caller of the one file that knows what an ecosystem is.
 #
 # Resolve this repository's gates, through whichever resolver is in use.
@@ -7777,7 +7925,23 @@ gate_resolver() { printf '%s' "${FOUNDRY_GATES:-$SELF_DIR/../lib/detect-gates.sh
 # `charter derive` one level down found no gates, wrote an empty charter, and exited 0 — the silent
 # emptying `dropped_clauses` exists to refuse, arriving through the front door instead.
 #
-detect_gates() { sh "$(gate_resolver)" "$(repo_root)"; }
+detect_gates() { resolve_the_gates | gates_alone; }
+
+# Every line the resolver yields: the gates, and what each says it reads.
+resolve_the_gates() { sh "$(gate_resolver)" "$(repo_root)"; }
+
+# `reads` is the one first word that names no gate.
+gates_alone() { awk '$1 != "reads"'; }
+
+# What this repository says its gates read, as `gate path...`, the source taken off.
+declared_reads() { resolve_the_gates | awk '$1 == "reads" { $1 = $2 = ""; sub(/^ +/, ""); print }'; }
+
+# The paths `$1` gives the gate `$2`, over every line naming it, once each and in one order.
+paths_read_by() {
+    printf '%s\n' "$1" | gate=$2 awk '
+        $1 "" == ENVIRON["gate"] "" { for (i = 2; i <= NF; i++) { sub(/\/+$/, "", $i); print $i } }' \
+    | sort -u | tr '\n' ' ' | sed 's/ $//'
+}
 
 # The same question about judgement. Its own resolver, because a gate and a judged clause are
 # different declarations and a repository may make either without the other.
@@ -7794,7 +7958,7 @@ detect_judged() { sh "$(judged_resolver)" "$(repo_root)"; }
 # and reports a move — true of the answer, wrong about the cause, and it names the wrong remedy.
 #
 refuse_unreadable_declaration() {
-    detect_gates >/dev/null
+    resolve_the_gates >/dev/null
     [ "$?" -ne 22 ] && return 0
 
     note "the bar this repository declares cannot be read"
@@ -7809,7 +7973,7 @@ detect_gates_at_base() {
     scratch="${TMPDIR:-/tmp}/floor-base-$$"
 
     git worktree add --detach --quiet "$scratch" "$1" >/dev/null 2>&1 || return 1
-    sh "$(gate_resolver)" "$scratch"
+    sh "$(gate_resolver)" "$scratch" | gates_alone
     git worktree remove --force "$scratch" >/dev/null 2>&1
 }
 
@@ -7939,6 +8103,7 @@ derive_charter() {
     }
 
     refuse_moved_resolution "$ref" || exit 6
+    refuse_a_reading_no_charter_may_hold "$ref" || exit 6
 
     file=$(charter_file "$dir")
     draft="$file.draft"
@@ -8050,8 +8215,43 @@ write_the_gate_once() {
     return 1
 }
 
+#
+# **A `reads` line that could never be honoured is refused before a charter holds it.** Each names a
+# gate the same file declares, and at least one path, and every path is one the base holds. A path
+# mistyped would otherwise be a file nobody watches.
+#
+# The same file, because the gate's pin is what holds the line still. A gate that was only detected is
+# pinned to another file, and a run could write its own line here unseen.
+#
+refuse_a_reading_no_charter_may_hold() {
+    unusable=$(unusable_readings "$1")
+    [ -z "$unusable" ] && return 0
+
+    note "a \`reads\` line no charter may hold:"
+    printf '%s\n' "$unusable" | sed 's/^/floor:   /' >&2
+    return 1
+}
+
+# A pipe, for `unusable_reaches`' reason. `set -f`, because a pattern would be checked as the files it
+# matched and pinned as itself, which no file is, so the gate would never see one change.
+unusable_readings() {
+    set -f
+    declared_here=$(detect_gates | awk '$2 == ".foundry/gates" { print $1 }')
+
+    declared_reads | while read -r gate paths; do
+        printf '%s\n' "$declared_here" | grep -qxF -- "$gate" || printf '[%s] is no gate .foundry/gates declares\n' "$gate"
+        [ -n "$paths" ] || printf '[%s] names no path\n' "$gate"
+
+        for path in $paths; do
+            [ -n "$(git ls-tree --full-tree "$1" -- "${path%/}" 2>/dev/null)" ] \
+                || printf '[%s] reads [%s], which the base does not hold\n' "$gate" "$path"
+        done
+    done
+}
+
 while_reading_gates() {
     held=$1; draft=$2; target=$3; ref=$4
+    readings=$(declared_reads)
 
     while read -r name source command; do
         [ -n "$name" ] || continue
@@ -8067,8 +8267,16 @@ while_reading_gates() {
         write_the_gate_clause_once "$id" "$name"    || return 1
         write_the_pin_once         "$id" "$target" "$ref" "$source" "$sha" || return 1
         write_the_gate_once        "$id" "$command" || return 1
+        write_the_reads_once       "$id" "$(paths_read_by "$readings" "$name")" || return 1
     done
     return 0
+}
+
+# Nothing for a gate that declares nothing, so its charter is the one it always had.
+write_the_reads_once() {
+    [ -n "$2" ] || return 0
+    [ -z "$(pinned_reads "$draft" "$1")" ] || return 0
+    print_reads "$1" "$2" >> "$draft"
 }
 
 #
@@ -8827,6 +9035,7 @@ check_charter() {
         unbenched_judged "$file" "$dir"
         moved_sources "$file"
         moved_resolutions "$file"
+        moved_readings "$file"
         moved_reaches "$file"
         moved_limits "$file"
     )
@@ -9091,6 +9300,21 @@ moved_resolutions() {
         was=$(pinned_command "$1" "$(clause_id "$name")")
         [ -n "$was" ] || continue
         [ "$was" = "$command" ] || printf 'resolves elsewhere: %s was [%s] now [%s]\n' "$name" "$was" "$command"
+    done
+}
+
+#
+# What a gate reads, by the charter and by the declaration. **This is what stops a run letting its own
+# gate stand on a pass it has not earned**: fewer paths in the charter is a gate that runs less.
+#
+moved_readings() {
+    now=$(declared_reads)
+
+    detect_gates | while read -r name _; do
+        [ -n "$name" ] || continue
+        was=$(pinned_reads "$1" "$(clause_id "$name")")
+        wants=$(paths_read_by "$now" "$name")
+        [ "$was" = "$wants" ] || printf 'reads elsewhere: %s was [%s] now [%s]\n' "$name" "$was" "$wants"
     done
 }
 

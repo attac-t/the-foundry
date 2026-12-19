@@ -2355,6 +2355,340 @@ first  true
 }
 gates_say_what_they_ran
 
+#
+# **A gate is not run again over files it has already passed over**, #1217. The gate below adds a line
+# to a file outside the tree each time it runs, so a check counts runs and never trusts a row for one.
+#
+# `$1` names the checkout, `$2` the remote, and `$3` the file the gate counts in.
+#
+a_counting_repo() {
+  make_repo "$tmp/$1" main && set_origin "$tmp/$1" "https://github.com/acme/$2.git" \
+    && mkdir -p "$tmp/$1/.foundry" "$tmp/$1/src" "$tmp/$1/docs" \
+    && commit_file "$tmp/$1" .gitattributes '* -text
+' && commit_file "$tmp/$1" src/one 'one
+' && commit_file "$tmp/$1" docs/page 'one
+' && commit_file "$tmp/$1" check.sh "printf 'ran\n' >> '$tmp/$3.count'
+" && commit_file "$tmp/$1" .foundry/gates "${4:-tests  sh check.sh
+reads  tests  src
+}" && ready_run "$tmp/$1" "https://github.com/acme/$2.git"
+}
+
+times_run() { [ -f "$tmp/$1.count" ] || { printf 0; return; }; wc -l < "$tmp/$1.count" | tr -d ' '; }
+work_of()   { only_slot "$(floor "$1" path)/units/01/workspace"; }
+ledger_of() { printf '%s/evidence' "$(floor "$1" path)"; }
+
+# The kind, the gate and the exit of each gate row, in order.
+gate_rows() { awk -F'\t' '$2 == "machine" || $2 == "carried" { printf "%s:%s:%s|", $2, $4, $5 }' "$(ledger_of "$1")"; }
+
+# Change every row of one kind in a ledger by hand, as `$2 == kind { <what> }`.
+rewrite_rows() {
+  awk -F'\t' -v OFS='\t' -v kind="$2" "\$2 == kind { $3 } { print }" "$1" > "$1.put" && mv "$1.put" "$1"
+}
+
+a_gate_is_not_run_again_over_the_same_files() {
+  a_counting_repo stood stood stood 'tests  sh check.sh
+plain  true
+reads  tests  src/  check.sh
+reads  tests  src
+' || { skip "a gate not run again — git could not make a repo here"; return; }
+  work=$(work_of "$tmp/stood")
+
+  floor "$tmp/stood" gates >/dev/null
+  first=$(git -C "$work" rev-parse HEAD)
+  commit_file "$work" docs/page 'two
+'
+  said=$(floor_says "$tmp/stood" gates)
+  is "a gate whose files did not change is not run" "$(times_run stood)" "1"
+  is "its row says carried, and a gate declaring nothing runs again" \
+     "$(gate_rows "$tmp/stood")" "machine:tests:0|machine:plain:0|carried:tests:0|machine:plain:0|"
+  has "the pass says it was not run, and at which commit it passed" \
+      "$said" "gate [tests] not run: what it reads is as it was at $first, where it passed at "
+  is "a gate declaring nothing writes the seven fields it always wrote" \
+     "$(awk -F'\t' '$4 == "plain" { printf "%s|", NF }' "$(ledger_of "$tmp/stood")")" "7|7|"
+  is "both rows hold one digest, so a reader can see why" \
+     "$(awk -F'\t' '$4 == "tests" { print $8 }' "$(ledger_of "$tmp/stood")" | grep . | sort -u | wc -l | tr -d ' ')" "1"
+  is "and only a gate that ran is said to have finished" \
+     "$(floor "$tmp/stood" observed gate.finished | grep -c 'name=tests')" "1"
+
+  is  "the run is complete on it" "$(code_of floor "$tmp/stood" complete)" "0"
+  has "and complete says the gate was not run" "$(floor_says "$tmp/stood" complete)" "gate [tests] not run: what it reads is as it was at $first"
+  said=$(floor "$tmp/stood" status)
+  lacks "status lists it nowhere under what ran" "$(printf '%s\n' "$said" | awk '$0 == "ran" { under = 1 } $0 == "" { under = 0 } under')" "carried"
+  has "and lists it under a head of its own" "$(printf '%s\n' "$said" | awk '$0 == "not run" { under = 1 } $0 == "" { under = 0 } under')" "carried"
+  has "and says what met the clause"        "$said" "Gate \` tests \`: not run: what it reads is as it was at $first"
+
+  commit_file "$work" docs/page 'three
+'
+  floor "$tmp/stood" gates >/dev/null
+  is "a third commit stands on the pass that ran, never on the one that stood" \
+     "$(awk -F'\t' '$2 == "carried" { print $7 }' "$(ledger_of "$tmp/stood")" | grep -c "as it was at $first")" "2"
+
+  # A pass at this commit is named before any other row here.
+  awk -F'\t' -v OFS='\t' -v ref="$(git -C "$work" rev-parse HEAD)" \
+      '$2 == "machine" && $4 == "tests" { $6 = ref; $7 = ""; print; exit }' "$(ledger_of "$tmp/stood")" > "$tmp/stood.row"
+  cat "$tmp/stood.row" >> "$(ledger_of "$tmp/stood")"
+  has "a gate that ran at this commit is named for that" "$(floor "$tmp/stood" status)" "Gate \` tests \`: machine"
+}
+a_gate_is_not_run_again_over_the_same_files
+
+#
+# Each thing that moves runs the gate again. One repository, so each count follows from the one before.
+#
+a_gate_runs_again_when_what_it_reads_moves() {
+  a_counting_repo shifted shifted shifted || { skip "a gate run again — git could not make a repo here"; return; }
+  work=$(work_of "$tmp/shifted")
+
+  floor "$tmp/shifted" gates >/dev/null
+  commit_file "$work" src/one 'two
+'
+  floor "$tmp/shifted" gates >/dev/null
+  is "a file it reads changed, so it runs" "$(times_run shifted)" "2"
+
+  printf 'three\n' > "$work/src/one"
+  floor "$tmp/shifted" gates >/dev/null
+  is "one edited and not committed, so it runs" "$(times_run shifted)" "3"
+  git -C "$work" checkout -q -- src/one
+
+  printf 'new\n' > "$work/src/stray"
+  floor "$tmp/shifted" gates >/dev/null
+  is "an untracked file sits under a folder it reads, so it runs" "$(times_run shifted)" "4"
+  rm -f "$work/src/stray"
+
+  commit_file "$work" .gitattributes '* text
+'
+  floor "$tmp/shifted" gates >/dev/null
+  is "a \`.gitattributes\` changed, so it runs" "$(times_run shifted)" "5"
+
+  commit_file "$work" docs/page 'two
+'
+  floor "$tmp/shifted" gates >/dev/null
+  is "and a page it does not read moves nothing" "$(times_run shifted)" "5"
+
+  # A name that is also a pattern. Read as one it watches `src/a`, and never itself.
+  a_counting_repo bracket bracket bracket && commit_file "$tmp/bracket" src/a 'one
+' && commit_file "$tmp/bracket" 'src/[ab]' 'one
+' && commit_file "$tmp/bracket" .foundry/gates 'tests  sh check.sh
+reads  tests  src/[ab]
+' || { skip "a name that is a pattern — git could not make a repo here"; return; }
+  ready_run "$tmp/bracket" 'https://github.com/acme/bracket.git'
+  floor "$tmp/bracket" gates >/dev/null
+  commit_file "$(work_of "$tmp/bracket")" 'src/[ab]' 'two
+'
+  floor "$tmp/bracket" gates >/dev/null
+  is "a path is a name and never a pattern, so it runs" "$(times_run bracket)" "2"
+}
+a_gate_runs_again_when_what_it_reads_moves
+
+#
+# A new run stands on an older run's pass, and reads its own base again before it does.
+#
+a_second_run_stands_only_on_the_same_gate() {
+  a_counting_repo again again again || { skip "a second run — git could not make a repo here"; return; }
+  floor "$tmp/again" gates >/dev/null
+
+  commit_file "$tmp/again" docs/page 'two
+'
+  ready_run "$tmp/again" 'https://github.com/acme/again.git'
+  said=$(floor_says "$tmp/again" gates)
+  is  "a second run stands on the first one's pass" "$(times_run again)" "1"
+  has "and names that run"                          "$said" " in run "
+
+  commit_file "$tmp/again" .foundry/gates 'tests  sh check.sh --all
+reads  tests  src
+'
+  ready_run "$tmp/again" 'https://github.com/acme/again.git'
+  floor "$tmp/again" gates >/dev/null
+  is "the command changed, so it runs" "$(times_run again)" "2"
+
+  commit_file "$tmp/again" check.sh "printf 'ran\n' >> '$tmp/again.count' # again
+"
+  ready_run "$tmp/again" 'https://github.com/acme/again.git'
+  floor "$tmp/again" gates >/dev/null
+  is "a script it runs changed, though nobody declared it, so it runs" "$(times_run again)" "3"
+}
+a_second_run_stands_only_on_the_same_gate
+
+#
+# **A pass too weak to stand on.** Each repository holds one good pass and spoils it one way.
+#
+a_weak_pass_is_not_stood_on() {
+  a_counting_repo oldpass oldpass oldpass || { skip "a weak pass — git could not make a repo here"; return; }
+  floor "$tmp/oldpass" gates >/dev/null
+  rewrite_rows "$(ledger_of "$tmp/oldpass")" machine '$1 = "2001-02-28T23:59:59Z"'
+  commit_file "$(work_of "$tmp/oldpass")" docs/page 'two
+'
+  floor "$tmp/oldpass" gates >/dev/null
+  is "a pass over a day old is not stood on" "$(times_run oldpass)" "2"
+
+  a_counting_repo chained chained chained || { skip "a carried row — git could not make a repo here"; return; }
+  work=$(work_of "$tmp/chained")
+  floor "$tmp/chained" gates >/dev/null
+  commit_file "$work" docs/page 'two
+'
+  floor "$tmp/chained" gates >/dev/null
+  rewrite_rows "$(ledger_of "$tmp/chained")" machine '$1 = "2001-02-28T23:59:59Z"'
+  commit_file "$work" docs/page 'three
+'
+  floor "$tmp/chained" gates >/dev/null
+  is "a fresh row that was itself carried is not stood on" "$(times_run chained)" "2"
+
+  a_counting_repo flaky flaky flaky || { skip "a red over the same files — git could not make a repo here"; return; }
+  floor "$tmp/flaky" gates >/dev/null
+  awk -F'\t' -v OFS='\t' '$2 == "machine" { $1 = "2001-02-28T23:59:59Z"; $5 = 1; $6 = "0000000"; print }' \
+      "$(ledger_of "$tmp/flaky")" > "$tmp/flaky.row"
+  cat "$tmp/flaky.row" >> "$(ledger_of "$tmp/flaky")"
+  commit_file "$(work_of "$tmp/flaky")" docs/page 'two
+'
+  floor "$tmp/flaky" gates >/dev/null
+  is "a red over the same files, however old, runs the gate" "$(times_run flaky)" "2"
+
+  # One counter for both, so the two repositories hold the same files, byte for byte.
+  a_counting_repo hers hers shared && a_counting_repo his his shared \
+    || { skip "another repository's pass — git could not make a repo here"; return; }
+  floor "$tmp/hers" gates >/dev/null
+  floor "$tmp/his" gates >/dev/null
+  is "another repository's pass is not stood on" "$(times_run shared)" "2"
+
+  a_counting_repo hosted hosted hosted || { skip "another host's pass — git could not make a repo here"; return; }
+  mkdir -p "$tmp/other-host"
+  printf '#!/bin/sh\nprintf "Elsewhere far z80\\n"\n' > "$tmp/other-host/uname"
+  chmod +x "$tmp/other-host/uname"
+  floor "$tmp/hosted" gates >/dev/null
+  commit_file "$(work_of "$tmp/hosted")" docs/page 'two
+'
+  PATH="$tmp/other-host:$PATH" floor "$tmp/hosted" gates >/dev/null
+  is "another host's pass is not stood on" "$(times_run hosted)" "2"
+}
+a_weak_pass_is_not_stood_on
+
+#
+# **No digest, no standing.** The gate reads what the checkout holds, so a pass over files no commit
+# names says nothing about a commit.
+#
+a_pass_no_commit_answers_for_is_not_stood_on() {
+  a_counting_repo writes writes writes || { skip "a file moved mid-gate — git could not make a repo here"; return; }
+  work=$(work_of "$tmp/writes")
+  commit_file "$tmp/writes" check.sh "[ -f '$tmp/writes.count' ] || printf 'late\n' >> src/one
+printf 'ran\n' >> '$tmp/writes.count'
+"
+  ready_run "$tmp/writes" 'https://github.com/acme/writes.git'
+  work=$(work_of "$tmp/writes")
+  floor "$tmp/writes" gates >/dev/null
+  git -C "$work" checkout -q -- src/one
+  floor "$tmp/writes" gates >/dev/null
+  is "a file that moved while the gate ran leaves nothing to stand on" "$(times_run writes)" "2"
+
+  a_counting_repo blind blind blind || { skip "a git that cannot list — git could not make a repo here"; return; }
+  work=$(work_of "$tmp/blind")
+  mkdir -p "$tmp/no-listing"
+  printf '#!/bin/sh\n[ "$1" = ls-tree ] && exit 1\nexec "%s" "$@"\n' "$(command -v git)" > "$tmp/no-listing/git"
+  chmod +x "$tmp/no-listing/git"
+  PATH="$tmp/no-listing:$PATH" floor "$tmp/blind" gates >/dev/null
+  commit_file "$work" src/one 'two
+'
+  PATH="$tmp/no-listing:$PATH" floor "$tmp/blind" gates >/dev/null
+  is "where git gives no digest, two passes without one never match" "$(times_run blind)" "2"
+
+  a_counting_repo planted planted planted 'tests  sh check.sh
+second  sh second.sh
+reads  second  src
+' && commit_file "$tmp/planted" second.sh "printf 'ran\n' >> '$tmp/planted-second.count'
+" || { skip "a planted gate — git could not make a repo here"; return; }
+  ready_run "$tmp/planted" 'https://github.com/acme/planted.git'
+  work=$(work_of "$tmp/planted")
+  commit_file "$work" check.sh 'exit 0
+'
+  floor "$tmp/planted" gates >/dev/null
+  commit_file "$work" docs/page 'two
+'
+  floor "$tmp/planted" gates >/dev/null
+  is "where the base's own gates were planted, every gate runs" "$(times_run planted-second)" "2"
+  is "and no row holds a digest" \
+     "$(awk -F'\t' '$8 != ""' "$(ledger_of "$tmp/planted")" | wc -l | tr -d ' ')" "0"
+}
+a_pass_no_commit_answers_for_is_not_stood_on
+
+# One ledger nobody can read may hold the red that bars these files, so nothing is stood on.
+a_ledger_it_cannot_read_stands_for_nothing() {
+  records_unreadable || { cannot "an unreadable ledger — this filesystem records no read bit"; return; }
+
+  a_counting_repo sealed sealed sealed || { skip "an unreadable ledger — git could not make a repo here"; return; }
+  floor "$tmp/sealed" gates >/dev/null
+  mkdir -p "$home/runs/a-sealed-run" && printf 'a row\n' > "$home/runs/a-sealed-run/evidence"
+  chmod 000 "$home/runs/a-sealed-run/evidence"
+  commit_file "$(work_of "$tmp/sealed")" docs/page 'two
+'
+  floor "$tmp/sealed" gates >/dev/null
+  chmod 644 "$home/runs/a-sealed-run/evidence"
+  rm -rf "$home/runs/a-sealed-run"
+  is "a ledger it cannot read leaves nothing to stand on" "$(times_run sealed)" "2"
+}
+a_ledger_it_cannot_read_stands_for_nothing
+
+#
+# **A run never says what its own gates read.** The base does, and the charter holds what it said.
+#
+a_run_cannot_say_what_its_own_gates_read() {
+  a_counting_repo widens widens widens 'tests  sh check.sh
+' || { skip "a run's own declaration — git could not make a repo here"; return; }
+  work=$(work_of "$tmp/widens")
+  commit_file "$work" .foundry/gates 'tests  sh check.sh
+reads  tests  src
+'
+  floor "$tmp/widens" gates >/dev/null
+  commit_file "$work" docs/page 'two
+'
+  floor "$tmp/widens" gates >/dev/null
+  is "a line the run added changes nothing for that run" "$(times_run widens)" "2"
+
+  a_counting_repo edits edits edits || { skip "an edited charter — git could not make a repo here"; return; }
+  is "a charter that says what the base says is clean" "$(code_of floor "$tmp/edits" charter check)" "0"
+  charter="$(floor "$tmp/edits" path)/charter"
+  sed 's/^\(reads [0-9]*\) src$/\1 docs/' "$charter" > "$charter.put" && mv "$charter.put" "$charter"
+  is  "one edited to read something else is refused" "$(code_of floor "$tmp/edits" charter check)" "7"
+  has "and the finding names the gate and both" "$(floor_says "$tmp/edits" charter check)" "reads elsewhere: tests was [docs] now [src]"
+}
+a_run_cannot_say_what_its_own_gates_read
+
+# Declare `$2` at the base of `$1`, and say how `charter derive` answers.
+derives_with() {
+  commit_file "$tmp/$1" .foundry/gates "tests  sh check.sh
+$2
+"
+  floor "$tmp/$1" new "Declares" >/dev/null
+  floor_says "$tmp/$1" charter derive
+}
+
+a_reads_line_no_charter_may_hold() {
+  a_counting_repo declares declares declares 'tests  sh check.sh
+lint  true
+reads  tests  src
+reads  lint  docs
+' || { skip "a line no charter may hold — git could not make a repo here"; return; }
+  is "two gates that each say what they read derive" \
+     "$(awk '$1 == "reads" { $2 = "id"; print }' "$(floor "$tmp/declares" path)/charter" | tr '\n' '|')" "reads id src|reads id docs|"
+  is "and check clean" "$(code_of floor "$tmp/declares" charter check)" "0"
+
+  has "a line naming no declared gate is refused"   "$(derives_with declares 'reads  nothere  src')"   "[nothere] is no gate .foundry/gates declares"
+  is  "on 6, so no charter is written"              "$(code_of floor "$tmp/declares" charter derive)" "6"
+  has "a line naming no path is refused"            "$(derives_with declares 'reads  tests')"          "[tests] names no path"
+  has "a path the base does not hold is refused"    "$(derives_with declares 'reads  tests  scr')"     "[tests] reads [scr], which the base does not hold"
+  has "a pattern is a name nothing has, so refused" "$(derives_with declares 'reads  tests  src/*')"   "[tests] reads [src/*], which the base does not hold"
+}
+a_reads_line_no_charter_may_hold
+
+# A carried row is a gate's own answer. Under a judge's name it answers nothing.
+a_carried_row_answers_no_judge() {
+  a_counting_repo bench bench bench && mkdir -p "$tmp/bench/.foundry" \
+    && commit_file "$tmp/bench" .foundry/judged 'critic  the words are plain
+' || { skip "a carried judgement — git could not make a repo here"; return; }
+  ready_run "$tmp/bench" 'https://github.com/acme/bench.git'
+  printf '2999-01-01T00:00:00Z\tcarried\t01\tthe words are plain\t0\t%s\tnot run\tcritic\n' \
+      "$(reviewed_at "$tmp/bench")" >> "$(ledger_of "$tmp/bench")"
+  has "a carried row under a judge's name answers nothing" "$(floor_says "$tmp/bench" complete)" "no approval from [critic]"
+}
+a_carried_row_answers_no_judge
+
 
 #
 # The other direction, and the one a substitution gets wrong. **The work is what is graded.** Check
@@ -12641,6 +12975,10 @@ a_decided_clause_needs_its_row_and_its_yes() {
   mt_answers met pat 2999-01-02T00:00:00Z "yes $(mt_asks completion 'the tax is right') $(mt_head)"
   has "a yes standing with no row is unmet" \
       "$(mtf_says complete)" "unmet: [the tax is right] at $(mt_here) — a yes names this commit, and no row holds it"
+
+  printf '2999-01-03T00:00:00Z\tcarried\t01\tthe tax is right\t0\t%s\tnot run\n' "$(mt_head)" >> "$(mtf path)/evidence"
+  has "and a carried row is not the row it needs" \
+      "$(mtf_says complete)" "unmet: [the tax is right] at $(mt_here) — a yes names this commit, and no row holds it"
 }
 a_decided_clause_needs_its_row_and_its_yes
 
@@ -14102,6 +14440,36 @@ Refs #43
   is "and the delivery refuses too"       "$(code_of floor "$tmp/pv" deliver 'No base at all')" "33"
 }
 a_delivery_carrying_a_commit_nobody_recorded
+
+# The request carries what floor recorded, so a reader there is told the gate did not run.
+a_delivery_says_which_gate_was_not_run() {
+  git init -q --bare "$tmp/told-remote.git" 2>/dev/null \
+    || { skip "a delivery that says so — git could not make a bare repo here"; return; }
+  a_counting_repo told told told || { skip "a delivery that says so — git could not make a repo here"; return; }
+
+  mkdir -p "$src/items" && printf 'Say which gate was not run\n' > "$src/items/1217"
+  told_run=$(floor_new_as "$tmp/told" ada@example.com "Told")
+  floor "$tmp/told" source read 1217 >/dev/null 2>&1
+  floor "$tmp/told" charter derive >/dev/null 2>&1
+  floor "$tmp/told" policy authorize  'https://github.com/acme/told.git' >/dev/null 2>&1
+  floor "$tmp/told" policy deliver-to 'https://github.com/acme/told.git' >/dev/null 2>&1
+  floor "$tmp/told" targets add       'https://github.com/acme/told.git' main >/dev/null 2>&1
+  floor "$tmp/told" authorise >/dev/null 2>&1
+  floor "$tmp/told" open >/dev/null 2>&1
+  work=$(work_of "$tmp/told")
+  git -C "$work" config "url.$tmp/told-remote.git.pushInsteadOf" 'https://github.com/acme/told.git'
+
+  floor "$tmp/told" gates >/dev/null
+  printf 'two\n' > "$work/docs/page"
+  git -C "$work" add docs/page >/dev/null 2>&1
+  floor "$tmp/told" commit 'docs: a page the gate never reads' >/dev/null
+  floor "$tmp/told" gates >/dev/null
+
+  is  "a run whose gate stood on an earlier pass delivers" "$(code_of floor "$tmp/told" deliver 'Told')" "0"
+  has "and its request says the gate was not run" \
+      "$(cat "$src/deliveries/$(basename "$told_run").brief" 2>/dev/null)" "Gate \` tests \`: not run: what it reads is as it was at"
+}
+a_delivery_says_which_gate_was_not_run
 
 #
 # One run, one delivery. A second `deliver` pushed a new head and rewrote the body, which the request
