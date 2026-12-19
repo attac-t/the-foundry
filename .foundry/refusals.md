@@ -281,6 +281,7 @@ where it is — a key for a one-off buys indirection and saves nothing.
 | `introduce_clause` | 6 | invariant | this clause is already $was — only derivation may make it $kind | `refusal` |
 | `refuse_a_limit_no_charter_may_hold` | 6 | invariant | — | `evidence` — as `derive` refuses it: a limit no charter may hold is a bench nothing could meet |
 | `refuse_a_reach_no_charter_may_hold` | 6 | invariant | — | `evidence` — as `derive` refuses it: a reach no charter may hold is a bench nothing could meet |
+| `refuse_a_reading_no_charter_may_hold` | 6 | invariant | — | `evidence` — a mistyped path is a file nobody watches, so a pass would stand after that file moved (#1217) |
 | `refuse_a_run_with_no_base` | 6 | invariant | start a new run — one made before this rule cannot prove what it derived from | `refusal` |
 | `refuse_a_shape_no_run_may_use` | 6 | invariant | a \`shape\` line no run may use: | `pin` — charter *a panel shapes the charter*, B1: a `shape` line no run could use is wrong on every host, as a reach is |
 | `refuse_an_unreadable_base` | 6 | invariant | the base [$1] cannot be read, so nothing can say what it names | `evidence` — a bench, a gate or a `shape` line read from a base nobody could read is a guess |
@@ -334,8 +335,8 @@ where it is — a key for a one-off buys indirection and saves nothing.
 | `ask_the_judge` | 21 | invariant | the judge was killed by signal $((answered - 128)) | `evidence` |
 | `refuse_a_receipt_nothing_answered` | 21 | invariant |   this is the context the runner wrote before asking, so the round did not happen | `evidence` |
 | `refuse_an_adapter_this_plugin_does_not_ship` | 21 | default |   looked at [$2] and nowhere else — update the plugin, or declare a custom command | `no-home` — the message already offers a custom command, so the lookup is not the policy |
-| `stamp_command` | 21 | invariant | [$name] could not run on this host: $why | `evidence` |
-| `stamp_command` | 21 | invariant | [$name] was killed by signal $((result - 128)), so nothing was graded | `evidence` |
+| `run_the_command` | 21 | invariant | [$name] could not run on this host: $why | `evidence` |
+| `run_the_command` | 21 | invariant | [$name] was killed by signal $((result - 128)), so nothing was graded | `evidence` |
 | `refuse_a_member_with_no_contribution` | 21 | invariant | \`charter shape\` asks each again, and nothing the panel proposed enters until each has answered | `evidence` — charter *a panel shapes the charter*, decision 4: nothing is asked while one member's contribution is missing |
 | `refuse_a_proposal_with_no_row` | 21 | invariant | each member answered: \`charter shape\` writes the row, and nothing is asked of a hand until it has | `evidence` — charter *a panel shapes the charter*, decision 4: a run is shaped once each proposal has its row, and nothing is asked before |
 | `refuse_an_entry_point_this_plugin_does_not_ship` | 21 | default | looked at [$2] and nowhere else — update the plugin, or name an adapter that ships one | `no-home` — as a judge's adapter: the plugin root is the one place looked, and the lookup is not the policy |
