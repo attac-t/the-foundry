@@ -158,7 +158,7 @@ sh bin/run.sh open                                   # prints the workspace — 
 
 # ... a worker commits in the workspace ...
 
-sh bin/run.sh gates                                  # every gate the charter pins, each recorded and named
+sh bin/run.sh gates                                  # the gates the charter pins, up to the first red one
 sh bin/run.sh status                                 # the run, what ran, what met its bar, what is missing
 sh bin/run.sh complete                               # may this run deliver? 15 names what is missing
 sh bin/run.sh policy deliver-to https://github.com/acme/api.git
@@ -1986,8 +1986,10 @@ wrong place to demand a name. Delivery is the right one, and `complete` reads th
 sh bin/run.sh gates
 ```
 
-Runs every gate the charter pins, records each, names each on stderr with what it answered, and
-answers 14 if any did not pass.
+Runs the gates the charter pins, in order, and stops at the first that did not pass, answering 14.
+Each that ran is recorded and named on stderr with what it answered. **Each left unrun is named too,
+with the gate that stopped it**, and has no row, so the run still may not deliver. A red gate bars its
+commit for good, so the gates behind it could only spend the machine.
 
 **The command comes from the charter, never from the caller.** `evidence record tests true` writes a
 `machine` record for a gate named `tests` that ran `true` — a pass nobody earned. `gates` takes no

@@ -255,7 +255,7 @@ EOF
 # Doing the work, and handing it over.
 usage_work() {
     cat <<'EOF'
-  run.sh gates                    run every pinned gate, record and name each — exit 14 if one did not pass
+  run.sh gates                    run the pinned gates, record and name each — exit 14 at the first that did not pass
   run.sh judged                   ask every judge the charter names — exit 39 if one did not approve
   run.sh open                     check out every selected target in isolation, and print where
   run.sh commit <message>         commit what is staged, and record that this run made it
@@ -2504,7 +2504,7 @@ record_the_substitution() {
 run_pinned_gates() {
     dir=$1
     substituted=
-    failed=0
+    stopped_by=
 
     pins=$(pinned_gates "$dir")
     [ -n "$pins" ] || { note "this charter pins no gate, so it grades nothing mechanically"; exit 8; }
@@ -2519,17 +2519,18 @@ run_pinned_gates() {
 
     enter_base_gates "$dir" "$pins"
 
-    # A here-doc, not a pipe. A tally raised inside a pipe's subshell dies with it, and the tally is
-    # the only thing this loop produces that the caller needs.
+    # **A red gate bars this ref for good**, so the gates behind it can only spend the machine. #817.
+    #
+    # A here-doc, not a pipe. What stopped the loop is set inside it, and a subshell would keep it.
     while read -r id command; do
         [ -n "$id" ] || continue
-        gate_held "$dir" "$ref" "$id" "$command" || failed=$((failed + 1))
+        [ -z "$stopped_by" ] || { say_it_never_ran "$dir" "$id" "$stopped_by"; continue; }
+        gate_held "$dir" "$ref" "$id" "$command" || stopped_by=$name
     done <<EOF
 $pins
 EOF
 
-    [ "$failed" -eq 0 ] && return 0
-    note "gates that did not pass: $failed"
+    [ -n "$stopped_by" ] || return 0
     say_the_substitution "$substituted"
     return 14
 }
@@ -2578,6 +2579,11 @@ gate_held() {
 say_the_gate() {
     [ "$2" -eq 0 ] && { note "gate [$1] passed"; return 0; }
     note "gate [$1] did not pass, exit $2"
+}
+
+# Named, so nobody reads a missing row as a gate that was forgotten. `$3` is the one that stopped it.
+say_it_never_ran() {
+    note "gate [$(clause_text "$(charter_file "$1")" "$2")] not run, since [$3] did not pass"
 }
 
 #

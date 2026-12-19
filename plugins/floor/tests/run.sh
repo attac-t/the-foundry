@@ -5290,6 +5290,13 @@ wreck_runner "a pass that lets 57 go, never waiting on a person, is caught" \
 wreck_runner "a gate that passes and says nothing is caught" \
   saygate 's@note "gate \[\$1\] passed"; @@'
 
+# **A red gate stops the gates behind it**, #817: the loop that carries on, and the stop that is never named.
+wreck_runner "a gate run behind a red one is caught" \
+  redcarries '/^        \[ -z "\$stopped_by" \] || /d'
+
+wreck_runner "a gate left unrun and never named is caught" \
+  stopunsaid 's@{ say_it_never_ran "\$dir" "\$id" "\$stopped_by"; continue; }@continue@'
+
 # **No message holding a credential is committed**, #1156. One break per way past `commit`'s read:
 # never asked, and a failed read let through.
 wreck_runner "a commit that never reads its message is caught" \

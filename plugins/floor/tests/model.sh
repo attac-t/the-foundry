@@ -2302,7 +2302,7 @@ a_failing_gate_is_recorded_and_answered() {
 a_failing_gate_is_recorded_and_answered
 
 # The lines `gates` says about its gates, in order, one a line, joined so a case reads them whole.
-gate_lines() { floor_says "$1" gates | grep -E '^floor: gate(s that did not pass:)? ' | tr '\n' '|'; }
+gate_lines() { floor_says "$1" gates | grep "^floor: gate \[" | tr '\n' '|'; }
 
 #
 # A gate says what it ran, pass or fail, in the order the charter pins it. A pass that printed
@@ -2329,9 +2329,12 @@ first  true
 ' || { skip "a failing gate's line — git could not make a repo here"; return; }
   ready_run "$tmp/say2" 'https://github.com/acme/say2.git'
 
-  is "a failing gate's line names its exit, every gate keeps a line, and the count comes last" \
-     "$(gate_lines "$tmp/say2")" \
-     "floor: gate [second] passed|floor: gate [third] did not pass, exit 1|floor: gate [first] passed|floor: gates that did not pass: 1|"
+  said=$(gate_lines "$tmp/say2")
+  is "a red gate stops the gates behind it, so only the two that ran hold a row" \
+     "$(floor "$tmp/say2" evidence | awk -F'\t' '$2 == "machine" { printf "%s:%s|", $4, $5 }')" "second:0|third:1|"
+  is "a failing gate's line names its exit, and each gate left unrun names what stopped it" "$said" \
+     "floor: gate [second] passed|floor: gate [third] did not pass, exit 1|floor: gate [first] not run, since [third] did not pass|"
+  matches "the gate left unrun still bars the run" "$(floor_says "$tmp/say2" complete)" "unmet: \[first\]"
 
   make_repo "$tmp/say3" main && set_origin "$tmp/say3" 'https://github.com/acme/say3.git' \
     && mkdir -p "$tmp/say3/.foundry" \
