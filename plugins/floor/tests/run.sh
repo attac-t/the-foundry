@@ -5312,7 +5312,7 @@ wreck_runner "a changed \`.gitattributes\` the digest does not hold is caught" \
   attrblind '/awk .*gitattributes"?\$/d'
 
 wreck_runner "a link taken for the file behind it is caught" \
-  linkstood '/\$1 != "100644" && \$1 != "100755" { exit 1 }/d'
+  linkstood '/\$1 != "100644" && \$1 != "100755" { odd = 1 }/d'
 
 wreck_runner "a declared file the commit does not hold taken as read is caught" \
   lackstood '/^        \[ -n "\$held_files" \] || return 1$/d'

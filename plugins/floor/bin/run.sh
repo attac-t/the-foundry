@@ -2663,7 +2663,7 @@ what_the_commit_holds() {
     for held_path in "$@"; do
         held_files=$(git ls-tree -r --full-tree "$held_at" -- "$held_path" 2>/dev/null)
         [ -n "$held_files" ] || return 1
-        printf '%s\n' "$held_files" | awk '$1 != "100644" && $1 != "100755" { exit 1 }' || return 1
+        printf '%s\n' "$held_files" | awk '$1 != "100644" && $1 != "100755" { odd = 1 } END { exit odd }' || return 1
         printf '%s\n' "$held_files"
     done
 }
