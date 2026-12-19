@@ -382,6 +382,11 @@ a_gate_that_was_not_run_is_said_so() {
   has   "and where it last passed"               "$said" "what it reads is as it was at 89775ab"
   lacks "and is given no exit code for it"       "$said" "tests — exit"
 
+  { printf '2026-12-19T00:00:00Z\tmachine\t01\ttests\t0\t%s\tPASS\tabc\n' "$head"; stood "$head"; stood "$head"; } > "$tmp/stood-twice"
+  said=$(brief adversary 'a clause' --verdicts "$tmp/empty" --review R1 --worktree "$tree" --evidence "$tmp/stood-twice")
+  has   "one run and two that were not is one run" "$said" "runs of it in this log, before that: 1"
+  lacks "and never three grades"                   "$said" "graded 3 times"
+
   stood 0000000000000000000000000000000000000000 > "$tmp/stood-elsewhere"
   is "one of another commit is refused" \
      "$(code_of brief adversary 'a clause' --verdicts "$tmp/empty" --review R1 \

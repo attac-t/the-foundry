@@ -2031,13 +2031,23 @@ reads  tests  src/ tools/data/ package.json
 **It is a promise: nothing else can change this gate's answer.** Floor cannot test it. Leave a file
 out, and a change to it can land unseen. A pass lasts one day, so the next real run finds it.
 
-A gate stands on an earlier pass only when all of this is the same: the repository, the kind of
-machine, the command, every file named, every `.gitattributes`, and each script floor can see the
-command run. The pass must be under a day old, from a gate that ran. One red over the same files, however
-old, and the gate runs.
+A gate stands on an earlier pass only when all of this is the same:
+
+- the repository, the host and the command
+- every file named, and every `.gitattributes`
+- each script floor can see the command run
+
+The pass must be under a day old, from a gate that ran. One red over the same files, however old,
+and the gate runs.
 
 **It runs too where floor cannot be sure.** A file edited and not committed, a stray file under a
-named folder, a ledger nobody can read, or a gate script this run changed.
+named folder, a script no commit holds, a ledger nobody can read, or a gate script this run changed.
+
+**A link means the gate runs every time**, whether it is named, sits in a named folder or is a
+script. Git holds the name it points at, and never the file behind it.
+
+**Floor cannot see a row typed into a ledger by hand**, nor an edit git was told to ignore. Either
+could earn a pass the gate never gave. Whoever can do that holds the same account floor runs under.
 
 **Every surface says the gate was not run**, and names the commit and the run it stands on. Its row
 is `carried`, never `machine`. It answers a `Gate` clause and nothing else, and no row stands on it.
@@ -2045,6 +2055,8 @@ is `carried`, never `machine`. It answers a `Gate` clause and nothing else, and 
 | Say | Because |
 |---|---|
 | `package.json` for `npm test` | floor follows `sh x`, `bash x`, `. x`, `source x` and `awk -f x`, and no other tool |
+| `bin/lib.sh`, where a script says `. "$here/lib.sh"` | floor follows a path written out from the root. One built from a variable, or after a `cd`, it does not |
+| the script in `sh x.sh; other` | in the command itself, a quote or a `;` on the path hides it |
 | nothing, for a gate that reads an ignored folder | git holds no such file, and `vendor/` is one |
 | nothing, for one that reads the network, the environment or git history | no path names them |
 | nothing, for one whose output a later gate reads | not run, it writes nothing |

@@ -173,7 +173,9 @@ wreck_brief "a brief naming a worktree and no commit is caught" \
 #
 # **A gate that was not run, said as one that ran**, #1217, and one of another commit let through.
 wreck_brief "a gate that was not run given an exit code is caught" \
-  stoodran 's#\$2 == "carried" ? "was not run" : "exit " \$5#"exit " $5#'
+  stoodran 's#stood\[\$4\] ? "was not run" : "exit " \$5#"exit " $5#'
+wreck_brief "a gate that was not run counted as a run is caught" \
+  stoodcounted 's#^        \$2 == "machine" { times\[\$4\]++ }$#        { times[$4]++ }#'
 wreck_brief "a gate that was not run left out of the brief is caught" \
   stoodunread 's#^        \$2 != "machine" && \$2 != "carried" { next }$#        $2 != "machine" { next }#'
 wreck_brief "a gate that was not run, graded at another commit, is caught" \

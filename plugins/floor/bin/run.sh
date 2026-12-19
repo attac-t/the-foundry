@@ -2616,7 +2616,9 @@ digest_of_what_it_reads() {
     [ -n "$reads" ] || return 1
     [ "$(delivered_ref)" = "$4" ] || return 1
 
-    reads="$reads $(closure_of "$4" $(named_files $3) | tr '\n' ' ')"
+    scripts=$(closure_of "$4" $(named_files $3))
+    runs_a_file_no_commit_holds "$4" $scripts && return 1
+    reads="$reads $(printf '%s\n' "$scripts" | tr '\n' ' ')"
     holds_only_the_commit $reads || return 1
     named_at=$(what_the_commit_holds "$4" $reads) || return 1
 
@@ -2629,14 +2631,41 @@ holds_only_the_commit() {
     [ -z "$waiting" ]
 }
 
-# A path the commit lacks lists nothing, and the paths sit in the digest too, so a deletion moves it.
+# A script one of these runs, that is here and that the commit `$1` lacks. `closure_of` drops it, so
+# without this a helper nobody committed would help earn a pass, and be gone when the pass is used.
+runs_a_file_no_commit_holds() {
+    run_at=$1
+    shift
+
+    for script in "$@"; do
+        for helper in $(both_versions "$run_at" "$script" | runs_these); do
+            [ -f "$helper" ] || continue
+            git cat-file -e "$run_at:$helper" 2>/dev/null || return 0
+        done
+    done
+    return 1
+}
+
+#
+# Every `.gitattributes`, then every file under each path. Git quotes a name it finds odd, so one may
+# end in a quote.
+#
+# **Fails for a path that names no file there, and for a link.** A link's entry is the name it points
+# at, so what stands behind it could change with nothing here to show it. A path reached through a
+# link is one the commit does not hold.
+#
 what_the_commit_holds() {
     every_file=$(git ls-tree -r --full-tree "$1" 2>/dev/null) || return 1
-    printf '%s\n' "$every_file" | awk -F'\t' '$2 ~ /(^|\/)\.gitattributes$/'
+    printf '%s\n' "$every_file" | awk -F'\t' '$2 ~ /(^|\/)\.gitattributes"?$/'
 
     held_at=$1
     shift
-    git ls-tree --full-tree "$held_at" -- "$@" 2>/dev/null
+    for held_path in "$@"; do
+        held_files=$(git ls-tree -r --full-tree "$held_at" -- "$held_path" 2>/dev/null)
+        [ -n "$held_files" ] || return 1
+        printf '%s\n' "$held_files" | awk '$1 != "100644" && $1 != "100755" { exit 1 }' || return 1
+        printf '%s\n' "$held_files"
+    done
 }
 
 #
@@ -7936,11 +7965,12 @@ gates_alone() { awk '$1 != "reads"'; }
 # What this repository says its gates read, as `gate path...`, the source taken off.
 declared_reads() { resolve_the_gates | awk '$1 == "reads" { $1 = $2 = ""; sub(/^ +/, ""); print }'; }
 
-# The paths `$1` gives the gate `$2`, over every line naming it, once each and in one order.
+# The paths `$1` gives the gate `$2`, over every line naming it, once each. In byte order, so a
+# charter derived on one host checks clean on another.
 paths_read_by() {
     printf '%s\n' "$1" | gate=$2 awk '
         $1 "" == ENVIRON["gate"] "" { for (i = 2; i <= NF; i++) { sub(/\/+$/, "", $i); print $i } }' \
-    | sort -u | tr '\n' ' ' | sed 's/ $//'
+    | LC_ALL=C sort -u | tr '\n' ' ' | sed 's/ $//'
 }
 
 # The same question about judgement. Its own resolver, because a gate and a judged clause are

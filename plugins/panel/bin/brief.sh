@@ -424,14 +424,17 @@ grade_word_in() {
 grade_rows() {
     awk -F'\t' '
         $2 != "machine" && $2 != "carried" { next }
-        !($4 in times)  { order[++named] = $4 }
-        { times[$4]++; at[$4] = $6; why[$4] = $7 }
-        { answer[$4] = $2 == "carried" ? "was not run" : "exit " $5 }
+        !($4 in at)     { order[++named] = $4 }
+        $2 == "machine" { times[$4]++ }
+        { at[$4] = $6; why[$4] = $7; stood[$4] = $2 == "carried" }
+        { answer[$4] = stood[$4] ? "was not run" : "exit " $5 }
         END {
             for (i = 1; i <= named; i++) {
                 gate = order[i]
                 printf "    %s — %s, at %s\n", gate, answer[gate], at[gate]
-                if (times[gate] > 1)
+                if (stood[gate] && times[gate])
+                    printf "        runs of it in this log, before that: %s\n", times[gate]
+                if (!stood[gate] && times[gate] > 1)
                     printf "        graded %s times — this is the last of them\n", times[gate]
                 printf "        %s\n", why[gate]
             }

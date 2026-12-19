@@ -5306,10 +5306,25 @@ wreck_runner "a gate run again over the same files is caught" \
   neverstands 's@^    stood_on=\$(a_fresh_pass_over "\$name" "\$inputs") && {$@    false \&\& {@'
 
 wreck_runner "a changed file the digest does not hold is caught" \
-  readsblind '/^    git ls-tree --full-tree "\$held_at" -- /s#.*#    :#'
+  readsblind '/^what_the_commit_holds() {/,/^}/s#^        printf .%s.n. "\$held_files"$#        :#'
 
 wreck_runner "a changed \`.gitattributes\` the digest does not hold is caught" \
-  attrblind '/\$2 ~ \/(^|\\\/)\\\.gitattributes\$\//d'
+  attrblind '/awk .*gitattributes"?\$/d'
+
+wreck_runner "a link taken for the file behind it is caught" \
+  linkstood '/\$1 != "100644" && \$1 != "100755" { exit 1 }/d'
+
+wreck_runner "a declared file the commit does not hold taken as read is caught" \
+  lackstood '/^        \[ -n "\$held_files" \] || return 1$/d'
+
+wreck_runner "a \`.gitattributes\` under a quoted name missed is caught" \
+  quotedattr 's@gitattributes"?\$/@gitattributes$/@'
+
+wreck_runner "a helper no commit holds helping a pass is caught" \
+  helperunseen '/^    runs_a_file_no_commit_holds "\$4" \$scripts && return 1$/d'
+
+wreck_runner "paths ordered as this host sorts them is caught" \
+  hostorder '/^paths_read_by() {/,/^}/s@LC_ALL=C sort -u@sort -u@'
 
 wreck_runner "an uncommitted edit taken for the commit is caught" \
   editunseen 's@^    holds_only_the_commit \$reads || return 1$@    :@'
@@ -5321,7 +5336,7 @@ wreck_runner "a changed command the digest does not hold is caught" \
   cmdunseen 's@"\$(uname -snm)" "\$3" "\$reads"@"$(uname -snm)" "$reads"@'
 
 wreck_runner "a changed script the digest does not hold is caught" \
-  scriptunseen '/^    reads="\$reads \$(closure_of /d'
+  scriptunseen '/^    reads="\$reads \$(printf /d'
 
 wreck_runner "a path read as a pattern is caught" \
   globread '/^digest_of_what_it_reads() {/,/^}/s@^    set -f$@    :@'

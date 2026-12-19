@@ -2608,6 +2608,88 @@ reads  second  src
 }
 a_pass_no_commit_answers_for_is_not_stood_on
 
+# Commit a link at `$2` pointing to `$3`. Straight into the index, so a host that makes no links can.
+commit_link() {
+  blob=$(printf '%s' "$3" | git -C "$1" hash-object -w --stdin) || return 1
+  rm -rf "${1:?}/$2"
+  git -C "$1" rm -rq --cached --ignore-unmatch "$2" >/dev/null 2>&1
+  git -C "$1" update-index --add --cacheinfo "120000,$blob,$2" || return 1
+  git -C "$1" -c user.email=a@b.c -c user.name=a commit -qm link >/dev/null 2>&1
+  git -C "$1" checkout -q -f
+}
+
+#
+# **A link is a name that watches nothing.** Git holds the name it points at, so the file behind it can
+# change while the digest stays. `$1` names the checkout, `$2` the link, `$3` the gates declared, `$4`
+# what the gate's script holds besides its count.
+#
+runs_again_behind_a_link() {
+  a_counting_repo "$1" "$1" "$1" && commit_link "$tmp/$1" "$2" docs/page \
+    && commit_file "$tmp/$1" check.sh "printf 'ran\n' >> '$tmp/$1.count'
+${4:-:}
+" && commit_file "$tmp/$1" .foundry/gates "# $2 is a link
+$3" || { printf 'no repository to count in'; return; }
+  ready_run "$tmp/$1" "https://github.com/acme/$1.git"
+  floor "$tmp/$1" gates >/dev/null
+  commit_file "$(work_of "$tmp/$1")" docs/page 'two
+'
+  floor "$tmp/$1" gates >/dev/null
+  times_run "$1"
+}
+
+a_gate_that_reads_a_link_always_runs() {
+  is "the file behind a declared link changed, so the gate runs" \
+     "$(runs_again_behind_a_link linknamed conf 'tests  sh check.sh
+reads  tests  conf
+')" "2"
+  is "behind a link in a declared folder, the same" \
+     "$(runs_again_behind_a_link linkinside src/conf 'tests  sh check.sh
+reads  tests  src
+')" "2"
+  is "behind a link the gate's script runs, the same" \
+     "$(runs_again_behind_a_link linkscript helper.sh 'tests  sh check.sh
+reads  tests  src
+' 'false && sh helper.sh
+:')" "2"
+
+  # The folder itself becomes a link, so the commit holds no such file as the one declared.
+  a_counting_repo linkabove linkabove linkabove 'tests  sh check.sh
+reads  tests  src/one
+' || { skip "a folder that became a link — git could not make a repo here"; return; }
+  work=$(work_of "$tmp/linkabove")
+  commit_link "$work" src docs
+  floor "$tmp/linkabove" gates >/dev/null
+  commit_file "$work" docs/page 'two
+'
+  floor "$tmp/linkabove" gates >/dev/null
+  is "a declared file the commit no longer holds, the same" "$(times_run linkabove)" "2"
+}
+a_gate_that_reads_a_link_always_runs
+
+# What git says oddly, or not at all: a name it quotes, and a helper no commit holds.
+a_gate_runs_where_git_names_a_file_oddly() {
+  a_counting_repo quoted quoted quoted || { skip "a name git quotes — git could not make a repo here"; return; }
+  work=$(work_of "$tmp/quoted")
+  mkdir -p "$work/dé"
+  floor "$tmp/quoted" gates >/dev/null
+  commit_file "$work" 'dé/.gitattributes' '* text
+'
+  floor "$tmp/quoted" gates >/dev/null
+  is "a \`.gitattributes\` under a name git quotes is read" "$(times_run quoted)" "2"
+
+  a_counting_repo helped helped helped && commit_file "$tmp/helped" check.sh "printf 'ran\n' >> '$tmp/helped.count'
+[ ! -f helper.sh ] || sh helper.sh
+" || { skip "a helper no commit holds — git could not make a repo here"; return; }
+  ready_run "$tmp/helped" 'https://github.com/acme/helped.git'
+  work=$(work_of "$tmp/helped")
+  printf 'exit 0\n' > "$work/helper.sh"
+  floor "$tmp/helped" gates >/dev/null
+  rm -f "$work/helper.sh"
+  floor "$tmp/helped" gates >/dev/null
+  is "a pass that ran a helper no commit holds is not stood on" "$(times_run helped)" "2"
+}
+a_gate_runs_where_git_names_a_file_oddly
+
 # One ledger nobody can read may hold the red that bars these files, so nothing is stood on.
 a_ledger_it_cannot_read_stands_for_nothing() {
   records_unreadable || { cannot "an unreadable ledger — this filesystem records no read bit"; return; }
@@ -2668,6 +2750,19 @@ reads  lint  docs
   is "two gates that each say what they read derive" \
      "$(awk '$1 == "reads" { $2 = "id"; print }' "$(floor "$tmp/declares" path)/charter" | tr '\n' '|')" "reads id src|reads id docs|"
   is "and check clean" "$(code_of floor "$tmp/declares" charter check)" "0"
+
+  # Another host may sort words its own way. This one sorts backwards unless asked for byte order.
+  mkdir -p "$tmp/other-order"
+  printf '#!/bin/sh\n[ "${LC_ALL:-}" = C ] && exec "%s" "$@"\nexec "%s" -r "$@"\n' "$(command -v sort)" "$(command -v sort)" \
+      > "$tmp/other-order/sort"
+  chmod +x "$tmp/other-order/sort"
+  commit_file "$tmp/declares" .foundry/gates 'tests  sh check.sh
+reads  tests  src docs
+'
+  floor "$tmp/declares" new "Sorts" >/dev/null
+  PATH="$tmp/other-order:$PATH" floor "$tmp/declares" charter derive >/dev/null
+  is "a charter derived where words sort another way checks clean here" \
+     "$(code_of floor "$tmp/declares" charter check)" "0"
 
   has "a line naming no declared gate is refused"   "$(derives_with declares 'reads  nothere  src')"   "[nothere] is no gate .foundry/gates declares"
   is  "on 6, so no charter is written"              "$(code_of floor "$tmp/declares" charter derive)" "6"
