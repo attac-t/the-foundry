@@ -5828,7 +5828,7 @@ wreck_join "a repository that is not there waved through is caught" \
 # repository where a run stops at the first thing it needs, and saying `joined.` to that is the
 # silence this whole file exists to refuse.
 wreck_join "a line saying what a gate reads counted as a gate is caught" \
-  readscounted 's#|reads\[\[:space:\]\]##'
+  readscounted 's#\\|reads\[\[:space:\]\]##'
 
 wreck_join "a host missing git or awk waved through is caught" \
   nodeps 's#^    refuse_without_dependencies$#    :#'
