@@ -2056,7 +2056,7 @@ is `carried`, never `machine`. It answers a `Gate` clause and nothing else, and 
 |---|---|
 | `package.json` for `npm test` | floor follows `sh x`, `bash x`, `. x`, `source x` and `awk -f x`, and no other tool |
 | `bin/lib.sh`, where a script says `. "$here/lib.sh"` | floor follows a path written out from the root. One built from a variable, or after a `cd`, it does not |
-| the script in `sh x.sh; other` | in the command itself, a quote or a `;` on the path hides it |
+| the script in `sh x.sh; other` or `if sh x.sh; then` | a `;` or a `)` touching the path hides it, in a script as in the command. In the command, a quote does too |
 | nothing, for a gate that reads an ignored folder | git holds no such file, and `vendor/` is one |
 | nothing, for one that reads the network, the environment or git history | no path names them |
 | nothing, for one whose output a later gate reads | not run, it writes nothing |
