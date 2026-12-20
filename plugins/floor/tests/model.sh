@@ -2751,7 +2751,8 @@ reads  lint  docs
      "$(awk '$1 == "reads" { $2 = "id"; print }' "$(floor "$tmp/declares" path)/charter" | tr '\n' '|')" "reads id src|reads id docs|"
   is "and check clean" "$(code_of floor "$tmp/declares" charter check)" "0"
 
-  # Another host may sort words its own way. This one sorts backwards unless asked for byte order.
+  # Another host may sort words its own way. This one sorts backwards unless asked for byte order,
+  # and `LC_ALL` is emptied because this suite exports it, which would ask on floor's behalf.
   mkdir -p "$tmp/other-order"
   printf '#!/bin/sh\n[ "${LC_ALL:-}" = C ] && exec "%s" "$@"\nexec "%s" -r "$@"\n' "$(command -v sort)" "$(command -v sort)" \
       > "$tmp/other-order/sort"
@@ -2760,7 +2761,7 @@ reads  lint  docs
 reads  tests  src docs
 '
   floor "$tmp/declares" new "Sorts" >/dev/null
-  PATH="$tmp/other-order:$PATH" floor "$tmp/declares" charter derive >/dev/null
+  LC_ALL= PATH="$tmp/other-order:$PATH" floor "$tmp/declares" charter derive >/dev/null
   is "a charter derived where words sort another way checks clean here" \
      "$(code_of floor "$tmp/declares" charter check)" "0"
 

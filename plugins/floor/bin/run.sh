@@ -2650,9 +2650,10 @@ runs_a_file_no_commit_holds() {
 # Every `.gitattributes`, then every file under each path. Git quotes a name it finds odd, so one may
 # end in a quote.
 #
-# **Fails for a path that names no file there, and for a link.** A link's entry is the name it points
-# at, so what stands behind it could change with nothing here to show it. A path reached through a
-# link is one the commit does not hold.
+# **Fails for a path that names no file there, and for a link.** No file reads as one empty line,
+# which is no plain file either. A link's entry is the name it points at, so what stands behind it
+# could change with nothing here to show it. A path reached through a link is one the commit does not
+# hold.
 #
 what_the_commit_holds() {
     every_file=$(git ls-tree -r --full-tree "$1" 2>/dev/null) || return 1
@@ -2662,7 +2663,6 @@ what_the_commit_holds() {
     shift
     for held_path in "$@"; do
         held_files=$(git ls-tree -r --full-tree "$held_at" -- "$held_path" 2>/dev/null)
-        [ -n "$held_files" ] || return 1
         printf '%s\n' "$held_files" | awk '$1 != "100644" && $1 != "100755" { odd = 1 } END { exit odd }' || return 1
         printf '%s\n' "$held_files"
     done
